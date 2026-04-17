@@ -1,0 +1,21 @@
+# 本地开发 profile
+# 前置：按 SETUP.md 装好 PostgreSQL 16 + 建好 loree 数据库和 loree_dev 用户
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5432/loree
+    username: loree_dev
+    password: loree_dev
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      maximum-pool-size: 10
+      minimum-idle: 2
+      connection-timeout: 30000
+      pool-name: LoreeDevPool
+
+logging:
+  level:
+    root: INFO
+    com.loree: DEBUG
+    org.springframework.modulith: INFO
+    org.springframework.jdbc.core: INFO
+    org.flywaydb: INFO

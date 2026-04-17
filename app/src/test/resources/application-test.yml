@@ -1,0 +1,23 @@
+# 集成测试 profile
+# 连接 loree_test 数据库，每次测试前 Flyway clean + migrate，保证干净起点
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5432/loree_test
+    username: loree_dev
+    password: loree_dev
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      maximum-pool-size: 5
+      minimum-idle: 1
+      pool-name: LoreeTestPool
+
+  flyway:
+    enabled: true
+    clean-disabled: false    # 测试库允许 flyway clean
+    locations: classpath:db/migration
+
+logging:
+  level:
+    root: WARN
+    com.loree: DEBUG
+    org.flywaydb: INFO
