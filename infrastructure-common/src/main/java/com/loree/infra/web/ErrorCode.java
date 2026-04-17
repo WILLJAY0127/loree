@@ -6,8 +6,8 @@ import org.springframework.http.HttpStatus;
  * 统一错误码（对齐 API 接口设计文档 §S7）。
  *
  * <p>错误码为 5 位整数，格式：{@code {HTTP状态码前缀}{模块}{序号}}。
- * M1.3 仅登记基础平台所需的通用与权限类错误码，业务模块相关的错误码（40001~40008 / 40401+ / 40901+）
- * 将在后续 M2 / M3 / M4 交付时陆续加入。
+ * M1.3 登记了基础平台所需的通用与权限类错误码；M2.1 追加 TaskManagement 的 Project 相关错误码
+ * （40401 / 40404 / 40901 / 40902）；后续 M2.2 / M3 / M4 会继续扩展。
  *
  * <h3>分区</h3>
  * <ul>
@@ -29,8 +29,14 @@ public enum ErrorCode {
     ROLE_HEADER_MISSING(40302, HttpStatus.FORBIDDEN),
     P1_MODULE_DISABLED(40303, HttpStatus.FORBIDDEN),
 
+    // --- 资源不存在 404xx（TaskManagement） ---
+    PROJECT_NOT_FOUND(40401, HttpStatus.NOT_FOUND),
+    PROJECT_DELETED(40404, HttpStatus.NOT_FOUND),
+
     // --- 业务冲突 409xx ---
     CONCURRENCY_CONFLICT(40900, HttpStatus.CONFLICT),
+    PROJECT_LIMIT_EXCEEDED(40901, HttpStatus.CONFLICT),
+    PROJECT_HAS_TASKS(40902, HttpStatus.CONFLICT),
     DOMAIN_RULE_VIOLATION(40999, HttpStatus.CONFLICT),
 
     // --- 未知 500xx ---
