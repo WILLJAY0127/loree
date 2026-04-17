@@ -3,6 +3,7 @@ package com.loree.infra.eventsourcing;
 import com.loree.shared.domain.DomainEvent;
 import com.loree.shared.eventsourcing.ConcurrencyConflictException;
 import com.loree.shared.eventsourcing.EventStore;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -26,6 +27,18 @@ import java.util.UUID;
  *
  * <h3>事务边界</h3>
  * {@link #appendEvents} 标注 {@code @Transactional} 确保同一聚合的多个事件原子写入。
+ *
+ * <h3>事件发布（Commit 3 新增）</h3>
+ * 写入 event_store 成功后，按插入顺序把事件转发到 Spring {@link ApplicationEventPublisher}。
+ * 下游监听器应使用 {@code @TransactionalEventListener(phase = AFTER_COMMIT)} 接收，
+ * 这样：
+ * <ul>
+ *   <li>读模型投影器只在事务真正提交后才更新，避免写库失败但投影已发生的不一致</li>
+ *   <li>若 appendEvents 抛 {@link ConcurrencyConflictException} 或其它异常，
+ *       事务回滚，监听器不会收到事件</li>
+ * </ul>
+ * Spring Modulith 的 event_publication 表在升级为 {@code @ApplicationModuleListener}
+ * 后可提供重启时重试，本阶段暂不启用。
  */
 @Repository
 public class PostgresEventStore implements EventStore {
@@ -55,10 +68,14 @@ public class PostgresEventStore implements EventStore {
 
     private final JdbcTemplate jdbc;
     private final EventSerializer serializer;
+    private final ApplicationEventPublisher eventPublisher;
 
-    public PostgresEventStore(JdbcTemplate jdbc, EventSerializer serializer) {
+    public PostgresEventStore(JdbcTemplate jdbc,
+                              EventSerializer serializer,
+                              ApplicationEventPublisher eventPublisher) {
         this.jdbc = jdbc;
         this.serializer = serializer;
+        this.eventPublisher = eventPublisher;
     }
 
     @Override
@@ -99,6 +116,12 @@ public class PostgresEventStore implements EventStore {
             // 事务会在异常抛出后自动回滚，下一次调用可重新预检。
             throw new ConcurrencyConflictException(
                     aggregateType, aggregateId, expectedVersion, -1);
+        }
+
+        // 发布到 Spring 事件总线；@TransactionalEventListener(AFTER_COMMIT) 监听器
+        // 会在外层事务提交后拿到事件。在此异常回滚场景中，事件不会投递。
+        for (DomainEvent event : events) {
+            eventPublisher.publishEvent(event);
         }
     }
 
