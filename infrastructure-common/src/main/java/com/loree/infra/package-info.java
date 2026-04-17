@@ -1,15 +1,17 @@
 /**
- * 知鹿公共基础设施。
+ * Loree 公共基础设施层（Infrastructure Common）。
  *
- * <p>所有限界上下文共用的技术适配器：
- * <ul>
- *   <li>{@code eventsourcing} —— PostgresEventStore（EventStore 端口的 PG 实现）</li>
- *   <li>{@code security} —— RoleAuthorizationAspect（AOP 切面）、RoleContextFilter（Servlet 过滤器）</li>
- *   <li>{@code config} —— Jackson、Flyway、全局异常处理器等配置</li>
- * </ul>
+ * <p>包含跨 BC 共享的技术实现：PostgreSQL 事件存储（{@code eventsourcing}）、
+ * 角色 AOP 切面（{@code security}）、统一 Web 响应与全局异常处理（{@code web}）、
+ * Jackson/数据源等配置（{@code config}）。
  *
- * <p>本模块是唯一被允许引入 Spring / JDBC / Flyway 等框架类型的"基础设施胶水层"，
- * 业务模块（task-management / knowledge-network / review-scheduling）不得跨界依赖本模块的内部实现，
- * 只能使用 shared-kernel 暴露的端口接口。
+ * <h3>模块边界</h3>
+ * 声明为 {@link org.springframework.modulith.ApplicationModule.Type#OPEN OPEN} 模块：
+ * 子包内所有类型（例如 {@code ApiResponse}、{@code ApiError}、{@code ErrorCode}）对其它模块可见。
+ * 这是"平台层"而非"业务模块"，需要被上层 Controller/Application 服务自由使用。
  */
+@org.springframework.modulith.ApplicationModule(
+        displayName = "Infrastructure Common",
+        type = org.springframework.modulith.ApplicationModule.Type.OPEN
+)
 package com.loree.infra;

@@ -70,6 +70,14 @@ public class PostgresEventStore implements EventStore {
         if (events.isEmpty()) {
             return;
         }
+
+        // 预检版本：绝大多数冲突在此捕获，错误信息能给出 actualVersion
+        int currentVersion = queryCurrentVersion(aggregateType, aggregateId);
+        if (currentVersion != expectedVersion) {
+            throw new ConcurrencyConflictException(
+                    aggregateType, aggregateId, expectedVersion, currentVersion);
+        }
+
         int nextVersion = expectedVersion + 1;
         try {
             for (DomainEvent event : events) {
@@ -86,9 +94,11 @@ public class PostgresEventStore implements EventStore {
                 nextVersion++;
             }
         } catch (DuplicateKeyException ex) {
-            int actualVersion = queryCurrentVersion(aggregateType, aggregateId);
+            // 极端竞态：我们预检到了相同的 currentVersion，但在 SELECT → INSERT 之间别人先写入了。
+            // 此时 PG 事务已进入 aborted（25P02），不能再查 MAX(version)，因此 actualVersion 用 -1 表示未知。
+            // 事务会在异常抛出后自动回滚，下一次调用可重新预检。
             throw new ConcurrencyConflictException(
-                    aggregateType, aggregateId, expectedVersion, actualVersion);
+                    aggregateType, aggregateId, expectedVersion, -1);
         }
     }
 
