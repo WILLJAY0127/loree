@@ -22,7 +22,7 @@ import java.util.UUID;
  * （{@code idx_project_view_updated_at DESC} 支撑）。
  */
 @Repository
-class ProjectViewRepository {
+public class ProjectViewRepository {
 
     private static final String SQL_INSERT = """
             INSERT INTO project_view
@@ -50,34 +50,49 @@ class ProjectViewRepository {
             DELETE FROM project_view WHERE project_id = ?
             """;
 
+    private static final String SQL_COUNT_ALL = """
+            SELECT COUNT(*) FROM project_view
+            """;
+
     private final JdbcTemplate jdbc;
 
-    ProjectViewRepository(JdbcTemplate jdbc) {
+    public ProjectViewRepository(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
     }
 
-    int insert(UUID projectId,
-               String name,
-               String goal,
-               String period,
-               Instant occurredAt) {
+    public int insert(UUID projectId,
+                      String name,
+                      String goal,
+                      String period,
+                      Instant occurredAt) {
         Timestamp ts = Timestamp.from(occurredAt);
         return jdbc.update(SQL_INSERT, projectId, name, goal, period, ts, ts);
     }
 
-    int updateName(UUID projectId, String newName, Instant occurredAt) {
+    public int updateName(UUID projectId, String newName, Instant occurredAt) {
         return jdbc.update(SQL_UPDATE_NAME, newName, Timestamp.from(occurredAt), projectId);
     }
 
-    int updateGoal(UUID projectId, String newGoal, Instant occurredAt) {
+    public int updateGoal(UUID projectId, String newGoal, Instant occurredAt) {
         return jdbc.update(SQL_UPDATE_GOAL, newGoal, Timestamp.from(occurredAt), projectId);
     }
 
-    int updatePeriod(UUID projectId, String newPeriod, Instant occurredAt) {
+    public int updatePeriod(UUID projectId, String newPeriod, Instant occurredAt) {
         return jdbc.update(SQL_UPDATE_PERIOD, newPeriod, Timestamp.from(occurredAt), projectId);
     }
 
-    int delete(UUID projectId) {
+    public int delete(UUID projectId) {
         return jdbc.update(SQL_DELETE, projectId);
+    }
+
+    /**
+     * 当前活跃项目总数。供命令处理器做"项目数量 ≤ 上限"跨聚合约束校验使用。
+     *
+     * <p>因为 Deleted 事件会把对应行从 project_view 移除，所以 COUNT(*) 直接代表
+     * "活跃（未删除）项目数"，无需再加 WHERE 条件。
+     */
+    public int countAll() {
+        Integer count = jdbc.queryForObject(SQL_COUNT_ALL, Integer.class);
+        return count == null ? 0 : count;
     }
 }
