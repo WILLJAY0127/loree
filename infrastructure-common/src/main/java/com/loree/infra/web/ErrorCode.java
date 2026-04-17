@@ -1,0 +1,54 @@
+package com.loree.infra.web;
+
+import org.springframework.http.HttpStatus;
+
+/**
+ * 统一错误码（对齐 API 接口设计文档 §S7）。
+ *
+ * <p>错误码为 5 位整数，格式：{@code {HTTP状态码前缀}{模块}{序号}}。
+ * M1.3 仅登记基础平台所需的通用与权限类错误码，业务模块相关的错误码（40001~40008 / 40401+ / 40901+）
+ * 将在后续 M2 / M3 / M4 交付时陆续加入。
+ *
+ * <h3>分区</h3>
+ * <ul>
+ *   <li>400xx — 参数校验失败（HTTP 400）</li>
+ *   <li>403xx — 权限 / 角色相关（HTTP 403）</li>
+ *   <li>404xx — 资源不存在（HTTP 404）</li>
+ *   <li>409xx — 业务冲突 / 乐观锁（HTTP 409）</li>
+ *   <li>500xx — 未知内部错误（HTTP 500）</li>
+ * </ul>
+ */
+public enum ErrorCode {
+
+    // --- 通用参数错误 400xx ---
+    VALIDATION_FAILED(40000, HttpStatus.BAD_REQUEST),
+    REQUEST_BODY_UNREADABLE(40099, HttpStatus.BAD_REQUEST),
+
+    // --- 权限 403xx ---
+    ROLE_NOT_ALLOWED(40301, HttpStatus.FORBIDDEN),
+    ROLE_HEADER_MISSING(40302, HttpStatus.FORBIDDEN),
+    P1_MODULE_DISABLED(40303, HttpStatus.FORBIDDEN),
+
+    // --- 业务冲突 409xx ---
+    CONCURRENCY_CONFLICT(40900, HttpStatus.CONFLICT),
+    DOMAIN_RULE_VIOLATION(40999, HttpStatus.CONFLICT),
+
+    // --- 未知 500xx ---
+    INTERNAL_ERROR(50000, HttpStatus.INTERNAL_SERVER_ERROR);
+
+    private final int code;
+    private final HttpStatus httpStatus;
+
+    ErrorCode(int code, HttpStatus httpStatus) {
+        this.code = code;
+        this.httpStatus = httpStatus;
+    }
+
+    public int code() {
+        return code;
+    }
+
+    public HttpStatus httpStatus() {
+        return httpStatus;
+    }
+}
