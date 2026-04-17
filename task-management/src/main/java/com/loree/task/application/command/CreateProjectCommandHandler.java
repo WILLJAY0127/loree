@@ -35,7 +35,7 @@ import org.springframework.transaction.annotation.Transactional;
  * 可在 {@code project_view} 上加表级咨询锁或使用唯一部分索引。
  */
 @Component
-class CreateProjectCommandHandler {
+public class CreateProjectCommandHandler {
 
     private static final String AGGREGATE_TYPE = "Project";
     private static final int INITIAL_VERSION = 0;
@@ -44,9 +44,9 @@ class CreateProjectCommandHandler {
     private final ProjectViewRepository projectView;
     private final int maxProjects;
 
-    CreateProjectCommandHandler(EventStore eventStore,
-                                ProjectViewRepository projectView,
-                                @Value("${loree.task.project.max-count:5}") int maxProjects) {
+    public CreateProjectCommandHandler(EventStore eventStore,
+                                       ProjectViewRepository projectView,
+                                       @Value("${loree.task.project.max-count:5}") int maxProjects) {
         this.eventStore = eventStore;
         this.projectView = projectView;
         this.maxProjects = maxProjects;

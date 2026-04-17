@@ -1,10 +1,14 @@
 package com.loree.task.infrastructure.projection;
 
+import com.loree.task.application.query.ProjectView;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
 
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -54,6 +58,34 @@ public class ProjectViewRepository {
             SELECT COUNT(*) FROM project_view
             """;
 
+    private static final String SQL_SELECT_COLUMNS = """
+            project_id, name, goal, period, task_count, done_count, created_at, updated_at
+            """;
+
+    private static final String SQL_FIND_ALL = """
+            SELECT %s FROM project_view ORDER BY updated_at DESC
+            """.formatted(SQL_SELECT_COLUMNS);
+
+    private static final String SQL_FIND_BY_ID = """
+            SELECT %s FROM project_view WHERE project_id = ?
+            """.formatted(SQL_SELECT_COLUMNS);
+
+    /**
+     * project_view 行到 {@link ProjectView} DTO 的映射；所有字段均非 null（goal / period
+     * 可能是 SQL NULL，JDBC 返回 Java null），{@code getInt} 对 NOT NULL DEFAULT 0 的
+     * count 列安全。
+     */
+    private static final RowMapper<ProjectView> ROW_MAPPER = (rs, rowNum) -> new ProjectView(
+            (UUID) rs.getObject("project_id"),
+            rs.getString("name"),
+            rs.getString("goal"),
+            rs.getString("period"),
+            rs.getInt("task_count"),
+            rs.getInt("done_count"),
+            rs.getTimestamp("created_at").toInstant(),
+            rs.getTimestamp("updated_at").toInstant()
+    );
+
     private final JdbcTemplate jdbc;
 
     public ProjectViewRepository(JdbcTemplate jdbc) {
@@ -94,5 +126,21 @@ public class ProjectViewRepository {
     public int countAll() {
         Integer count = jdbc.queryForObject(SQL_COUNT_ALL, Integer.class);
         return count == null ? 0 : count;
+    }
+
+    /**
+     * 返回所有活跃项目，按 updated_at 倒序（命中 idx_project_view_updated_at 索引）。
+     */
+    public List<ProjectView> findAll() {
+        return jdbc.query(SQL_FIND_ALL, ROW_MAPPER);
+    }
+
+    /**
+     * 按主键查单个项目；不存在返回 {@link Optional#empty()}，由上游决定是否抛
+     * {@code ProjectNotFoundException}（保持 Repository 层无业务语义）。
+     */
+    public Optional<ProjectView> findById(UUID projectId) {
+        List<ProjectView> rows = jdbc.query(SQL_FIND_BY_ID, ROW_MAPPER, projectId);
+        return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
     }
 }
