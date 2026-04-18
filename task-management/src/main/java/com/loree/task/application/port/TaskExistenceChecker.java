@@ -11,9 +11,9 @@ import java.util.UUID;
  *
  * <h3>实现策略</h3>
  * <ul>
- *   <li>M2.1：{@code NoopTaskExistenceChecker} 恒返回 {@code false}，
- *       Task 聚合尚未落地，现实中不可能有任务存在</li>
- *   <li>M2.2：替换为查询 {@code task_board_view} 的实现</li>
+ *   <li>M2.1：{@code NoopTaskExistenceChecker} 恒返回 {@code false}（占位）</li>
+ *   <li>M2.2：{@code JdbcTaskExistenceChecker} 查询 {@code task_board_view}，
+ *       命中 {@code idx_task_board_project} 索引（当前启用的实现）</li>
  * </ul>
  */
 public interface TaskExistenceChecker {
