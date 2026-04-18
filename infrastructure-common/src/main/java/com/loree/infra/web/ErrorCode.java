@@ -33,12 +33,14 @@ public enum ErrorCode {
 
     // --- 资源不存在 404xx（TaskManagement） ---
     PROJECT_NOT_FOUND(40401, HttpStatus.NOT_FOUND),
+    TASK_NOT_FOUND(40402, HttpStatus.NOT_FOUND),
     PROJECT_DELETED(40404, HttpStatus.NOT_FOUND),
 
     // --- 业务冲突 409xx ---
     CONCURRENCY_CONFLICT(40900, HttpStatus.CONFLICT),
     PROJECT_LIMIT_EXCEEDED(40901, HttpStatus.CONFLICT),
     PROJECT_HAS_TASKS(40902, HttpStatus.CONFLICT),
+    TASK_ILLEGAL_STATE_TRANSITION(40903, HttpStatus.CONFLICT),
     DOMAIN_RULE_VIOLATION(40999, HttpStatus.CONFLICT),
 
     // --- 未知 500xx ---

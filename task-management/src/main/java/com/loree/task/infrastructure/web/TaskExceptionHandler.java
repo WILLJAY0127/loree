@@ -3,6 +3,8 @@ package com.loree.task.infrastructure.web;
 import com.loree.infra.web.ApiError;
 import com.loree.infra.web.ErrorCode;
 import com.loree.task.domain.task.DueAtInPastException;
+import com.loree.task.domain.task.IllegalStateTransitionException;
+import com.loree.task.domain.task.TaskNotFoundException;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.ResponseEntity;
@@ -23,10 +25,9 @@ import java.util.Map;
  * <table border="1">
  *   <tr><th>异常</th><th>错误码</th><th>HTTP</th></tr>
  *   <tr><td>{@link DueAtInPastException}</td><td>40002</td><td>400</td></tr>
+ *   <tr><td>{@link TaskNotFoundException}</td><td>40402</td><td>404</td></tr>
+ *   <tr><td>{@link IllegalStateTransitionException}</td><td>40903</td><td>409</td></tr>
  * </table>
- *
- * <p>后续 M2.2 剩余 Commits 会在此追加更多 Task 相关的错误映射
- * （如 {@code IllegalStateTransitionException}、{@code TaskNotFoundException} 等）。
  */
 @RestControllerAdvice
 @Order(Ordered.HIGHEST_PRECEDENCE)
@@ -37,6 +38,22 @@ public class TaskExceptionHandler {
         Map<String, Object> detail = new LinkedHashMap<>();
         detail.put("requestedDueAt", ex.requestedDueAt().toString());
         return build(ErrorCode.TASK_DUE_AT_IN_PAST, ex.getMessage(), detail);
+    }
+
+    @ExceptionHandler(TaskNotFoundException.class)
+    public ResponseEntity<ApiError> handleTaskNotFound(TaskNotFoundException ex) {
+        Map<String, Object> detail = new LinkedHashMap<>();
+        detail.put("taskId", ex.taskId().toString());
+        return build(ErrorCode.TASK_NOT_FOUND, ex.getMessage(), detail);
+    }
+
+    @ExceptionHandler(IllegalStateTransitionException.class)
+    public ResponseEntity<ApiError> handleIllegalStateTransition(IllegalStateTransitionException ex) {
+        Map<String, Object> detail = new LinkedHashMap<>();
+        detail.put("taskId", ex.taskId().value().toString());
+        detail.put("currentStatus", ex.currentStatus().name());
+        detail.put("attemptedAction", ex.attemptedAction());
+        return build(ErrorCode.TASK_ILLEGAL_STATE_TRANSITION, ex.getMessage(), detail);
     }
 
     private ResponseEntity<ApiError> build(ErrorCode code, String message, Map<String, Object> detail) {
