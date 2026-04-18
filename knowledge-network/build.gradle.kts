@@ -10,8 +10,10 @@ dependencies {
 
     implementation(libs.spring.boot.starter.web)
     implementation(libs.spring.boot.starter.validation)
+    implementation(libs.spring.boot.starter.jdbc)
     implementation(libs.spring.modulith.starter.core)
-    // TODO [M1.2] 接入 PostgreSQL 后加入：implementation(libs.spring.boot.starter.jdbc)
+
+    compileOnly(libs.springdoc.openapi.starter)
 
     testImplementation(libs.spring.boot.starter.test)
     testImplementation(libs.spring.modulith.starter.test)
