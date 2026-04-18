@@ -1,6 +1,9 @@
 package com.loree.task.infrastructure.projection;
 
+import com.loree.task.application.query.TaskBoardView;
+import com.loree.task.application.query.TaskDetailView;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
 
 import java.sql.Timestamp;
@@ -238,5 +241,83 @@ public class TaskViewRepository {
         Timestamp dueTs = newDueAt == null ? null : Timestamp.from(newDueAt);
         return jdbc.update(SQL_UPDATE_DUE_AT_BOARD, dueTs, ts, taskId)
                 + jdbc.update(SQL_UPDATE_DUE_AT_DETAIL, dueTs, ts, taskId);
+    }
+
+    // ---------- 查询（M2.2 Commit 8） ----------
+
+    private static final String BOARD_COLUMNS = """
+            task_id, project_id, project_name, title, status,
+            estimated_minutes, sub_module, due_at, is_carried_over,
+            created_at, updated_at
+            """;
+
+    private static final String SQL_FIND_BOARD_BY_PROJECT = """
+            SELECT %s FROM task_board_view
+             WHERE project_id = ?
+             ORDER BY updated_at DESC
+            """.formatted(BOARD_COLUMNS);
+
+    private static final String SQL_FIND_BOARD_BY_PROJECT_AND_STATUS = """
+            SELECT %s FROM task_board_view
+             WHERE project_id = ? AND status = ?
+             ORDER BY updated_at DESC
+            """.formatted(BOARD_COLUMNS);
+
+    private static final String SQL_FIND_DETAIL_BY_ID = """
+            SELECT task_id, project_id, project_name, title, status,
+                   estimated_minutes, acceptance_criteria, reject_reason,
+                   sub_module, due_at, knowledge_count, created_at, updated_at
+              FROM task_detail_view
+             WHERE task_id = ?
+            """;
+
+    private static final RowMapper<TaskBoardView> BOARD_ROW_MAPPER = (rs, n) -> new TaskBoardView(
+            (UUID) rs.getObject("task_id"),
+            (UUID) rs.getObject("project_id"),
+            rs.getString("project_name"),
+            rs.getString("title"),
+            rs.getString("status"),
+            rs.getInt("estimated_minutes"),
+            rs.getString("sub_module"),
+            toInstantOrNull(rs.getTimestamp("due_at")),
+            rs.getBoolean("is_carried_over"),
+            rs.getTimestamp("created_at").toInstant(),
+            rs.getTimestamp("updated_at").toInstant()
+    );
+
+    private static final RowMapper<TaskDetailView> DETAIL_ROW_MAPPER = (rs, n) -> new TaskDetailView(
+            (UUID) rs.getObject("task_id"),
+            (UUID) rs.getObject("project_id"),
+            rs.getString("project_name"),
+            rs.getString("title"),
+            rs.getString("status"),
+            rs.getInt("estimated_minutes"),
+            rs.getString("acceptance_criteria"),
+            rs.getString("reject_reason"),
+            rs.getString("sub_module"),
+            toInstantOrNull(rs.getTimestamp("due_at")),
+            rs.getInt("knowledge_count"),
+            rs.getTimestamp("created_at").toInstant(),
+            rs.getTimestamp("updated_at").toInstant()
+    );
+
+    /** 列出项目下所有任务看板条目，按 updated_at DESC 排序。 */
+    public List<TaskBoardView> findBoardByProject(UUID projectId) {
+        return jdbc.query(SQL_FIND_BOARD_BY_PROJECT, BOARD_ROW_MAPPER, projectId);
+    }
+
+    /** 列出项目下指定状态的任务看板条目，按 updated_at DESC 排序。 */
+    public List<TaskBoardView> findBoardByProjectAndStatus(UUID projectId, String status) {
+        return jdbc.query(SQL_FIND_BOARD_BY_PROJECT_AND_STATUS, BOARD_ROW_MAPPER, projectId, status);
+    }
+
+    /** 按主键查任务详情；不存在返回 {@link Optional#empty()}，上游决定是否抛异常。 */
+    public Optional<TaskDetailView> findDetailById(UUID taskId) {
+        List<TaskDetailView> rows = jdbc.query(SQL_FIND_DETAIL_BY_ID, DETAIL_ROW_MAPPER, taskId);
+        return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
+    }
+
+    private static Instant toInstantOrNull(Timestamp ts) {
+        return ts == null ? null : ts.toInstant();
     }
 }
