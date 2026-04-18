@@ -36,7 +36,7 @@ application-local.properties
 .env
 .env.local
 
-# Node (ÑYMÔ)
+# Node (ùYMù)
 node_modules/
 dist/
 coverage/
@@ -44,3 +44,4 @@ coverage/
 # Local commit helper scripts (workaround for Windows PS / git 2.31 --trailer)
 do-commit.ps1
 do-amend.ps1
+_e_msg.txt
