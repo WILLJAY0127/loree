@@ -58,6 +58,17 @@ public class ProjectViewRepository {
             SELECT COUNT(*) FROM project_view
             """;
 
+    private static final String SQL_FIND_NAME_BY_ID = """
+            SELECT name FROM project_view WHERE project_id = ?
+            """;
+
+    private static final String SQL_INCREMENT_TASK_COUNT = """
+            UPDATE project_view
+               SET task_count = task_count + 1,
+                   updated_at = ?
+             WHERE project_id = ?
+            """;
+
     private static final String SQL_SELECT_COLUMNS = """
             project_id, name, goal, period, task_count, done_count, created_at, updated_at
             """;
@@ -126,6 +137,26 @@ public class ProjectViewRepository {
     public int countAll() {
         Integer count = jdbc.queryForObject(SQL_COUNT_ALL, Integer.class);
         return count == null ? 0 : count;
+    }
+
+    /**
+     * 按 ID 只取项目名，供 Task 聚合事件投影时冗余写入 task_board_view / task_detail_view
+     * 的 project_name 列使用。不存在返回 {@link Optional#empty()}，由上游决定跳过或告警。
+     */
+    public Optional<String> findProjectName(UUID projectId) {
+        List<String> names = jdbc.query(
+                SQL_FIND_NAME_BY_ID,
+                (rs, n) -> rs.getString("name"),
+                projectId);
+        return names.isEmpty() ? Optional.empty() : Optional.of(names.get(0));
+    }
+
+    /**
+     * 把指定项目的 {@code task_count} 自增 1 并刷新 {@code updated_at}。
+     * 由 {@code TaskCreated} 投影触发；行不存在时返回 0，由 Projector 记 WARN 日志。
+     */
+    public int incrementTaskCount(UUID projectId, Instant occurredAt) {
+        return jdbc.update(SQL_INCREMENT_TASK_COUNT, Timestamp.from(occurredAt), projectId);
     }
 
     /**
