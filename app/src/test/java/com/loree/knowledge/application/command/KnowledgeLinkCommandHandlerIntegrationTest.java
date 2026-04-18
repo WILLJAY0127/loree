@@ -3,9 +3,11 @@ package com.loree.knowledge.application.command;
 import com.loree.LoreeApplication;
 import com.loree.knowledge.domain.knowledge.KnowledgeNotFoundException;
 import com.loree.knowledge.domain.knowledge.Priority;
+import com.loree.knowledge.domain.link.KnowledgeLinkAlreadyExistsException;
 import com.loree.knowledge.domain.link.KnowledgeLinkAlreadyRemovedException;
 import com.loree.knowledge.domain.link.KnowledgeLinkId;
 import com.loree.knowledge.domain.link.KnowledgeLinkNotFoundException;
+import com.loree.knowledge.domain.link.KnowledgeLinkSelfLoopException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -36,8 +38,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * <ul>
  *   <li>CreateKnowledgeLink：两端 Knowledge 存在 → 1 条 {@code KnowledgeLinkCreated}</li>
  *   <li>两端任一不存在 → {@link KnowledgeNotFoundException}，不写事件</li>
- *   <li>自环 {@code from == to} → {@link IllegalArgumentException}</li>
- *   <li>规范化：传入 (B, A) 应与 (A, B) 落得相同的 fromId / toId</li>
+ *   <li>自环 {@code from == to} → {@link KnowledgeLinkSelfLoopException}（D2 前置校验）</li>
+ *   <li>规范化：(B, A) 规范化后 fromId/toId 与 (A, B) 一致（同一端点对，需换一对验证）</li>
+ *   <li>重复端点对 → {@link KnowledgeLinkAlreadyExistsException}（D2 前置校验）</li>
  *   <li>RemoveKnowledgeLink：正常 → +1 条 {@code KnowledgeLinkRemoved}</li>
  *   <li>Link 不存在 → {@link KnowledgeLinkNotFoundException}</li>
  *   <li>REMOVED 终态再 remove → {@link KnowledgeLinkAlreadyRemovedException}</li>
@@ -160,24 +163,46 @@ class KnowledgeLinkCommandHandlerIntegrationTest {
         }
 
         @Test
-        @DisplayName("规范化：传入 (B, A) 与 (A, B) 落得相同 fromId/toId（UUID 自然序小者在前）")
+        @DisplayName("规范化：不同端点对以任意顺序传入 → payload 内 fromId < toId")
         void should_normalize_endpoint_order() {
             UUID a = seedKnowledge("A");
             UUID b = seedKnowledge("B");
+            UUID c = seedKnowledge("C");
+            UUID d = seedKnowledge("D");
 
-            UUID smaller = a.compareTo(b) < 0 ? a : b;
-            UUID bigger = a.compareTo(b) < 0 ? b : a;
+            UUID smallerAB = a.compareTo(b) < 0 ? a : b;
+            UUID biggerAB = a.compareTo(b) < 0 ? b : a;
+            UUID smallerCD = c.compareTo(d) < 0 ? c : d;
+            UUID biggerCD = c.compareTo(d) < 0 ? d : c;
 
-            KnowledgeLinkId id1 = createLinkHandler.handle(new CreateKnowledgeLinkCommand(smaller, bigger));
-            KnowledgeLinkId id2 = createLinkHandler.handle(new CreateKnowledgeLinkCommand(bigger, smaller));
+            KnowledgeLinkId id1 = createLinkHandler.handle(
+                    new CreateKnowledgeLinkCommand(smallerAB, biggerAB));
+            KnowledgeLinkId id2 = createLinkHandler.handle(
+                    new CreateKnowledgeLinkCommand(biggerCD, smallerCD));
 
             Endpoints e1 = loadCreatedEndpoints(id1.value());
             Endpoints e2 = loadCreatedEndpoints(id2.value());
 
-            assertThat(e1.fromId()).isEqualTo(smaller);
-            assertThat(e1.toId()).isEqualTo(bigger);
-            assertThat(e2.fromId()).isEqualTo(smaller);
-            assertThat(e2.toId()).isEqualTo(bigger);
+            assertThat(e1.fromId()).isEqualTo(smallerAB);
+            assertThat(e1.toId()).isEqualTo(biggerAB);
+            assertThat(e2.fromId()).isEqualTo(smallerCD);
+            assertThat(e2.toId()).isEqualTo(biggerCD);
+        }
+
+        @Test
+        @DisplayName("重复端点对：反向顺序再建 → 40910 前置拒绝，不写第二条事件")
+        void should_reject_duplicate_endpoint_pair() {
+            UUID a = seedKnowledge("A");
+            UUID b = seedKnowledge("B");
+
+            createLinkHandler.handle(new CreateKnowledgeLinkCommand(a, b));
+            int beforeTotal = totalLinkEvents();
+
+            assertThatThrownBy(() -> createLinkHandler.handle(
+                    new CreateKnowledgeLinkCommand(b, a)))
+                    .isInstanceOf(KnowledgeLinkAlreadyExistsException.class);
+
+            assertThat(totalLinkEvents()).isEqualTo(beforeTotal);
         }
 
         @Test
@@ -209,13 +234,14 @@ class KnowledgeLinkCommandHandlerIntegrationTest {
         }
 
         @Test
-        @DisplayName("自环 from == to：聚合拒绝 → IllegalArgumentException，不写事件")
+        @DisplayName("自环 from == to：Handler 前置拒绝 → KnowledgeLinkSelfLoopException，不写事件")
         void should_reject_self_loop() {
             UUID a = seedKnowledge("A");
 
             assertThatThrownBy(() -> createLinkHandler.handle(
                     new CreateKnowledgeLinkCommand(a, a)))
-                    .isInstanceOf(IllegalArgumentException.class);
+                    .isInstanceOf(KnowledgeLinkSelfLoopException.class)
+                    .extracting("knowledgeId").isEqualTo(a);
 
             assertThat(totalLinkEvents()).isZero();
         }

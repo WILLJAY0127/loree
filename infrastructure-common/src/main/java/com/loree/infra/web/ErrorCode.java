@@ -9,6 +9,7 @@ import org.springframework.http.HttpStatus;
  * M1.3 登记了基础平台所需的通用与权限类错误码；M2.1 追加 TaskManagement 的 Project 相关错误码
  * （40401 / 40404 / 40901 / 40902）；M2.2 追加 Task 相关错误码（40002 …）；
  * Phase 3 / M2 追加 Knowledge 相关错误码（40403 / 40908 / 40909）；
+ * Phase 3 / M2 块 D2 追加 KnowledgeLink 相关错误码（40405 / 40910 / 40911 / 40912）；
  * 后续 M3 / M4 会继续扩展。
  *
  * <h3>分区</h3>
@@ -37,6 +38,7 @@ public enum ErrorCode {
     TASK_NOT_FOUND(40402, HttpStatus.NOT_FOUND),
     KNOWLEDGE_NOT_FOUND(40403, HttpStatus.NOT_FOUND),
     PROJECT_DELETED(40404, HttpStatus.NOT_FOUND),
+    KNOWLEDGE_LINK_NOT_FOUND(40405, HttpStatus.NOT_FOUND),
 
     // --- 业务冲突 409xx ---
     CONCURRENCY_CONFLICT(40900, HttpStatus.CONFLICT),
@@ -45,6 +47,9 @@ public enum ErrorCode {
     TASK_ILLEGAL_STATE_TRANSITION(40903, HttpStatus.CONFLICT),
     KNOWLEDGE_ALREADY_ARCHIVED(40908, HttpStatus.CONFLICT),
     KNOWLEDGE_NOT_ARCHIVED(40909, HttpStatus.CONFLICT),
+    KNOWLEDGE_LINK_ALREADY_EXISTS(40910, HttpStatus.CONFLICT),
+    KNOWLEDGE_LINK_ARCHIVED_ENDPOINT(40911, HttpStatus.CONFLICT),
+    KNOWLEDGE_LINK_SELF_LOOP(40912, HttpStatus.CONFLICT),
     DOMAIN_RULE_VIOLATION(40999, HttpStatus.CONFLICT),
 
     // --- 未知 500xx ---
