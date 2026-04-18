@@ -10,7 +10,7 @@ import java.util.UUID;
  * <p>相比 {@link KnowledgeListItem} 多出三条字段：
  * <ul>
  *   <li>{@code linkedKnowledge} —— 关联知识点列表（内容 + 标签 + linkId），由 link_view 投影</li>
- *   <li>{@code reviewNotes} —— 复习笔记历史，M3 ReviewScheduling 回写；D1 阶段恒为空数组</li>
+ *   <li>{@code reviewNotes} —— 复习笔记历史，M3 ReviewScheduling 经 {@code KnowledgeReviewRecordedEvent} 回写</li>
  *   <li>{@code archivedAt} —— 归档时间（{@code isArchived=false} 时为 null）</li>
  * </ul>
  *
@@ -27,7 +27,7 @@ public record KnowledgeDetailView(
         String priority,
         boolean isArchived,
         List<LinkedKnowledgeView> linkedKnowledge,
-        List<Object> reviewNotes,
+        List<KnowledgeReviewNoteItem> reviewNotes,
         Instant createdAt,
         Instant updatedAt,
         Instant archivedAt

@@ -3,8 +3,10 @@ package com.loree.knowledge.infrastructure.projection;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.loree.knowledge.application.port.KnowledgePriorityLookup;
 import com.loree.knowledge.application.query.KnowledgeDetailView;
 import com.loree.knowledge.application.query.KnowledgeListItem;
+import com.loree.knowledge.application.query.KnowledgeReviewNoteItem;
 import com.loree.knowledge.application.query.KnowledgePageView;
 import com.loree.knowledge.application.query.LinkedKnowledgeView;
 import com.loree.knowledge.application.query.TagView;
@@ -45,7 +47,7 @@ import java.util.UUID;
  * 的字符串。
  */
 @Repository
-public class KnowledgeViewRepository {
+public class KnowledgeViewRepository implements KnowledgePriorityLookup {
 
     // ---------- project_view 字典（跨 BC 读） ----------
 
@@ -339,7 +341,7 @@ public class KnowledgeViewRepository {
     private static final String DETAIL_SELECT_COLUMNS = """
             knowledge_id, task_id, project_id, project_name,
             content, tags, priority, is_archived,
-            created_at, updated_at, archived_at
+            created_at, updated_at, archived_at, review_notes
             """;
 
     private static final String SQL_FIND_DETAIL_BY_ID = """
@@ -460,11 +462,33 @@ public class KnowledgeViewRepository {
                 core.priority,
                 core.isArchived,
                 linked,
-                List.of(),
+                core.reviewNotes,
                 core.createdAt,
                 core.updatedAt,
                 core.archivedAt
         ));
+    }
+
+    @Override
+    public Optional<String> findKnowledgePriority(UUID knowledgeId) {
+        String sql = "SELECT priority FROM knowledge_list_view WHERE knowledge_id = ?";
+        List<String> rows = jdbc.query(sql, (rs, n) -> rs.getString("priority"), knowledgeId);
+        return rows.stream().findFirst();
+    }
+
+    /**
+     * 追加一条复习笔记 JSON 数组元素（M3 作答后由跨 BC 事件触发）。
+     */
+    public int appendReviewNotesJsonFragment(UUID knowledgeId, String jsonArrayFragment, Instant updatedAt) {
+        return jdbc.update("""
+                        UPDATE knowledge_detail_view
+                           SET review_notes = review_notes || ?::jsonb,
+                               updated_at = ?
+                         WHERE knowledge_id = ?
+                        """,
+                jsonArrayFragment,
+                Timestamp.from(updatedAt),
+                knowledgeId);
     }
 
     /**
@@ -637,6 +661,7 @@ public class KnowledgeViewRepository {
             List<String> tags,
             String priority,
             boolean isArchived,
+            List<KnowledgeReviewNoteItem> reviewNotes,
             Instant createdAt,
             Instant updatedAt,
             Instant archivedAt
@@ -658,9 +683,22 @@ public class KnowledgeViewRepository {
                 readTags(rs.getString("tags")),
                 rs.getString("priority"),
                 rs.getBoolean("is_archived"),
+                readReviewNotes(rs.getString("review_notes")),
                 rs.getTimestamp("created_at").toInstant(),
                 rs.getTimestamp("updated_at").toInstant(),
                 archivedTs == null ? null : archivedTs.toInstant()
         );
+    }
+
+    private List<KnowledgeReviewNoteItem> readReviewNotes(String json) {
+        if (json == null || json.isBlank() || "[]".equals(json.trim())) {
+            return List.of();
+        }
+        try {
+            return objectMapper.readValue(json, new TypeReference<List<KnowledgeReviewNoteItem>>() {
+            });
+        } catch (JsonProcessingException e) {
+            return List.of();
+        }
     }
 }

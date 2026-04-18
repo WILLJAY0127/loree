@@ -26,6 +26,8 @@ public enum ErrorCode {
     // --- 通用参数错误 400xx ---
     VALIDATION_FAILED(40000, HttpStatus.BAD_REQUEST),
     TASK_DUE_AT_IN_PAST(40002, HttpStatus.BAD_REQUEST),
+    REVIEW_NOT_YET_DUE(40010, HttpStatus.BAD_REQUEST),
+    REVIEW_ALREADY_COMPLETED_TODAY(40011, HttpStatus.BAD_REQUEST),
     REQUEST_BODY_UNREADABLE(40099, HttpStatus.BAD_REQUEST),
 
     // --- 权限 403xx ---
@@ -39,6 +41,7 @@ public enum ErrorCode {
     KNOWLEDGE_NOT_FOUND(40403, HttpStatus.NOT_FOUND),
     PROJECT_DELETED(40404, HttpStatus.NOT_FOUND),
     KNOWLEDGE_LINK_NOT_FOUND(40405, HttpStatus.NOT_FOUND),
+    REVIEW_SCHEDULE_NOT_FOUND(40406, HttpStatus.NOT_FOUND),
 
     // --- 业务冲突 409xx ---
     CONCURRENCY_CONFLICT(40900, HttpStatus.CONFLICT),
