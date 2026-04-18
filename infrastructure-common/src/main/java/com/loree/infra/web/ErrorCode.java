@@ -7,7 +7,8 @@ import org.springframework.http.HttpStatus;
  *
  * <p>错误码为 5 位整数，格式：{@code {HTTP状态码前缀}{模块}{序号}}。
  * M1.3 登记了基础平台所需的通用与权限类错误码；M2.1 追加 TaskManagement 的 Project 相关错误码
- * （40401 / 40404 / 40901 / 40902）；后续 M2.2 / M3 / M4 会继续扩展。
+ * （40401 / 40404 / 40901 / 40902）；M2.2 追加 Task 相关错误码（40002 …）；
+ * 后续 M3 / M4 会继续扩展。
  *
  * <h3>分区</h3>
  * <ul>
@@ -22,6 +23,7 @@ public enum ErrorCode {
 
     // --- 通用参数错误 400xx ---
     VALIDATION_FAILED(40000, HttpStatus.BAD_REQUEST),
+    TASK_DUE_AT_IN_PAST(40002, HttpStatus.BAD_REQUEST),
     REQUEST_BODY_UNREADABLE(40099, HttpStatus.BAD_REQUEST),
 
     // --- 权限 403xx ---
