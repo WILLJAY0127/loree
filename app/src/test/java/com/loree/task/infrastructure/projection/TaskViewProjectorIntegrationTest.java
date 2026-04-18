@@ -8,6 +8,7 @@ import com.loree.task.domain.project.ProjectId;
 import com.loree.task.domain.project.ProjectName;
 import com.loree.task.domain.task.AcceptanceCriteria;
 import com.loree.task.domain.task.EstimatedDuration;
+import com.loree.task.domain.task.RejectReason;
 import com.loree.task.domain.task.TaskEvent;
 import com.loree.task.domain.task.TaskId;
 import com.loree.task.domain.task.TaskStatus;
@@ -192,6 +193,205 @@ class TaskViewProjectorIntegrationTest {
                 "SELECT project_name FROM task_detail_view WHERE task_id = ?",
                 String.class, tid.value()))
                 .isEqualTo("新名");
+    }
+
+    // ---------- M2.2 Commit 4：状态转移事件 ----------
+
+    /**
+     * 已创建且可选地推进到目标状态。内部按状态机顺序一次性追加 1~6 个事件，
+     * 让后续测试直接从目标状态起步，专注于最后一步的投影效果。
+     *
+     * <p>该 helper 会返回最终 task 在 event_store 里的版本号，供上层如果再 append
+     * 新事件时传入 expectedVersion。
+     */
+    private int seedTaskAtStatus(ProjectId projectId, TaskId taskId, TaskStatus target) {
+        List<TaskEvent> events = new java.util.ArrayList<>();
+        events.add(TaskEvent.Created.now(taskId, projectId,
+                TaskTitle.of("T"), EstimatedDuration.of(30),
+                AcceptanceCriteria.of("C"), null, null));
+        switch (target) {
+            case TODO -> { /* no more */ }
+            case IN_PROGRESS -> events.add(TaskEvent.Started.now(taskId));
+            case PENDING_REVIEW -> {
+                events.add(TaskEvent.Started.now(taskId));
+                events.add(TaskEvent.SubmittedForReview.now(taskId));
+            }
+            case REJECTED -> {
+                events.add(TaskEvent.Started.now(taskId));
+                events.add(TaskEvent.SubmittedForReview.now(taskId));
+                events.add(TaskEvent.Rejected.now(taskId, RejectReason.of("前置驳回原因")));
+            }
+            case PASSED_PENDING_KNOWLEDGE -> {
+                events.add(TaskEvent.Started.now(taskId));
+                events.add(TaskEvent.SubmittedForReview.now(taskId));
+                events.add(TaskEvent.Approved.now(taskId));
+            }
+            case DONE -> {
+                events.add(TaskEvent.Started.now(taskId));
+                events.add(TaskEvent.SubmittedForReview.now(taskId));
+                events.add(TaskEvent.Approved.now(taskId));
+                events.add(TaskEvent.Completed.now(taskId));
+            }
+        }
+        eventStore.appendEvents(TASK_AGG, taskId.value(), 0, events);
+        return events.size();
+    }
+
+    private String readBoardStatus(TaskId tid) {
+        return jdbc.queryForObject(
+                "SELECT status FROM task_board_view WHERE task_id = ?", String.class, tid.value());
+    }
+
+    private String readDetailStatus(TaskId tid) {
+        return jdbc.queryForObject(
+                "SELECT status FROM task_detail_view WHERE task_id = ?", String.class, tid.value());
+    }
+
+    @Test
+    @DisplayName("TaskStarted: board + detail 的 status 同步变 IN_PROGRESS，updated_at 刷新")
+    void should_update_status_on_started() {
+        ProjectId pid = seedProject("P");
+        TaskId tid = TaskId.newId();
+        int baseVersion = seedTaskAtStatus(pid, tid, TaskStatus.TODO);
+
+        TaskEvent.Started started = TaskEvent.Started.now(tid);
+        eventStore.appendEvents(TASK_AGG, tid.value(), baseVersion, List.of(started));
+
+        assertThat(readBoardStatus(tid)).isEqualTo(TaskStatus.IN_PROGRESS.name());
+        assertThat(readDetailStatus(tid)).isEqualTo(TaskStatus.IN_PROGRESS.name());
+        assertThatTimestampMatches(
+                jdbc.queryForObject("SELECT updated_at FROM task_board_view WHERE task_id = ?",
+                        Timestamp.class, tid.value()),
+                started.occurredAt());
+    }
+
+    @Test
+    @DisplayName("TaskSubmittedForReview: IN_PROGRESS → PENDING_REVIEW")
+    void should_update_status_on_submitted() {
+        ProjectId pid = seedProject("P");
+        TaskId tid = TaskId.newId();
+        int baseVersion = seedTaskAtStatus(pid, tid, TaskStatus.IN_PROGRESS);
+
+        eventStore.appendEvents(TASK_AGG, tid.value(), baseVersion,
+                List.of(TaskEvent.SubmittedForReview.now(tid)));
+
+        assertThat(readBoardStatus(tid)).isEqualTo(TaskStatus.PENDING_REVIEW.name());
+        assertThat(readDetailStatus(tid)).isEqualTo(TaskStatus.PENDING_REVIEW.name());
+    }
+
+    @Test
+    @DisplayName("TaskApproved: PENDING_REVIEW → PASSED_PENDING_KNOWLEDGE")
+    void should_update_status_on_approved() {
+        ProjectId pid = seedProject("P");
+        TaskId tid = TaskId.newId();
+        int baseVersion = seedTaskAtStatus(pid, tid, TaskStatus.PENDING_REVIEW);
+
+        eventStore.appendEvents(TASK_AGG, tid.value(), baseVersion,
+                List.of(TaskEvent.Approved.now(tid)));
+
+        assertThat(readBoardStatus(tid)).isEqualTo(TaskStatus.PASSED_PENDING_KNOWLEDGE.name());
+        assertThat(readDetailStatus(tid)).isEqualTo(TaskStatus.PASSED_PENDING_KNOWLEDGE.name());
+    }
+
+    @Test
+    @DisplayName("TaskRejected: status=REJECTED，reject_reason 写入两张表")
+    void should_update_status_and_reason_on_rejected() {
+        ProjectId pid = seedProject("P");
+        TaskId tid = TaskId.newId();
+        int baseVersion = seedTaskAtStatus(pid, tid, TaskStatus.PENDING_REVIEW);
+        RejectReason reason = RejectReason.of("缺少验收证据");
+
+        eventStore.appendEvents(TASK_AGG, tid.value(), baseVersion,
+                List.of(TaskEvent.Rejected.now(tid, reason)));
+
+        assertThat(readBoardStatus(tid)).isEqualTo(TaskStatus.REJECTED.name());
+        assertThat(readDetailStatus(tid)).isEqualTo(TaskStatus.REJECTED.name());
+        assertThat(jdbc.queryForObject(
+                "SELECT reject_reason FROM task_board_view WHERE task_id = ?",
+                String.class, tid.value()))
+                .isEqualTo("缺少验收证据");
+        assertThat(jdbc.queryForObject(
+                "SELECT reject_reason FROM task_detail_view WHERE task_id = ?",
+                String.class, tid.value()))
+                .isEqualTo("缺少验收证据");
+    }
+
+    @Test
+    @DisplayName("TaskRestarted: status 回到 IN_PROGRESS，但 reject_reason 保留历史痕迹")
+    void should_preserve_reject_reason_on_restarted() {
+        ProjectId pid = seedProject("P");
+        TaskId tid = TaskId.newId();
+        int baseVersion = seedTaskAtStatus(pid, tid, TaskStatus.REJECTED);
+        String preservedReason = jdbc.queryForObject(
+                "SELECT reject_reason FROM task_board_view WHERE task_id = ?",
+                String.class, tid.value());
+        assertThat(preservedReason).isEqualTo("前置驳回原因");
+
+        eventStore.appendEvents(TASK_AGG, tid.value(), baseVersion,
+                List.of(TaskEvent.Restarted.now(tid)));
+
+        assertThat(readBoardStatus(tid)).isEqualTo(TaskStatus.IN_PROGRESS.name());
+        assertThat(readDetailStatus(tid)).isEqualTo(TaskStatus.IN_PROGRESS.name());
+        assertThat(jdbc.queryForObject(
+                "SELECT reject_reason FROM task_board_view WHERE task_id = ?",
+                String.class, tid.value()))
+                .as("Restarted 不应清空 reject_reason")
+                .isEqualTo("前置驳回原因");
+        assertThat(jdbc.queryForObject(
+                "SELECT reject_reason FROM task_detail_view WHERE task_id = ?",
+                String.class, tid.value()))
+                .isEqualTo("前置驳回原因");
+    }
+
+    @Test
+    @DisplayName("TaskCompleted: status=DONE，project_view.done_count +1，task_count 不变")
+    void should_update_status_and_done_count_on_completed() {
+        ProjectId pid = seedProject("P");
+        TaskId tid = TaskId.newId();
+        int baseVersion = seedTaskAtStatus(pid, tid, TaskStatus.PASSED_PENDING_KNOWLEDGE);
+
+        Map<String, Object> before = jdbc.queryForMap(
+                "SELECT task_count, done_count FROM project_view WHERE project_id = ?", pid.value());
+        assertThat(((Number) before.get("task_count")).intValue()).isEqualTo(1);
+        assertThat(((Number) before.get("done_count")).intValue()).isZero();
+
+        TaskEvent.Completed completed = TaskEvent.Completed.now(tid);
+        eventStore.appendEvents(TASK_AGG, tid.value(), baseVersion, List.of(completed));
+
+        assertThat(readBoardStatus(tid)).isEqualTo(TaskStatus.DONE.name());
+        assertThat(readDetailStatus(tid)).isEqualTo(TaskStatus.DONE.name());
+        Map<String, Object> after = jdbc.queryForMap(
+                "SELECT task_count, done_count, updated_at FROM project_view WHERE project_id = ?",
+                pid.value());
+        assertThat(((Number) after.get("task_count")).intValue())
+                .as("Completed 不影响 task_count")
+                .isEqualTo(1);
+        assertThat(((Number) after.get("done_count")).intValue()).isEqualTo(1);
+        assertThatTimestampMatches(after.get("updated_at"), completed.occurredAt());
+    }
+
+    @Test
+    @DisplayName("完整生命周期 Create → Start → Submit → Approve → Complete 一次性 append：最终 status=DONE，done_count=1")
+    void full_lifecycle_in_single_append() {
+        ProjectId pid = seedProject("P");
+        TaskId tid = TaskId.newId();
+        TaskEvent.Completed completed = TaskEvent.Completed.now(tid);
+        List<TaskEvent> lifecycle = List.of(
+                TaskEvent.Created.now(tid, pid, TaskTitle.of("T"),
+                        EstimatedDuration.of(30), AcceptanceCriteria.of("C"), null, null),
+                TaskEvent.Started.now(tid),
+                TaskEvent.SubmittedForReview.now(tid),
+                TaskEvent.Approved.now(tid),
+                completed
+        );
+
+        eventStore.appendEvents(TASK_AGG, tid.value(), 0, lifecycle);
+
+        assertThat(readBoardStatus(tid)).isEqualTo(TaskStatus.DONE.name());
+        Map<String, Object> pv = jdbc.queryForMap(
+                "SELECT task_count, done_count FROM project_view WHERE project_id = ?", pid.value());
+        assertThat(((Number) pv.get("task_count")).intValue()).isEqualTo(1);
+        assertThat(((Number) pv.get("done_count")).intValue()).isEqualTo(1);
     }
 
     private static void assertThatTimestampMatches(Object dbValue, Instant expected) {

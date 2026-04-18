@@ -5,6 +5,8 @@ import org.springframework.stereotype.Repository;
 
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -37,6 +39,32 @@ public class TaskViewRepository {
                  sub_module, due_at, knowledge_count, created_at, updated_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, 0, ?, ?)
             ON CONFLICT (task_id) DO NOTHING
+            """;
+
+    private static final String SQL_UPDATE_STATUS_BOARD = """
+            UPDATE task_board_view SET status = ?, updated_at = ?
+             WHERE task_id = ?
+            """;
+
+    private static final String SQL_UPDATE_STATUS_DETAIL = """
+            UPDATE task_detail_view SET status = ?, updated_at = ?
+             WHERE task_id = ?
+            """;
+
+    private static final String SQL_UPDATE_STATUS_REJECT_BOARD = """
+            UPDATE task_board_view
+               SET status = ?, reject_reason = ?, updated_at = ?
+             WHERE task_id = ?
+            """;
+
+    private static final String SQL_UPDATE_STATUS_REJECT_DETAIL = """
+            UPDATE task_detail_view
+               SET status = ?, reject_reason = ?, updated_at = ?
+             WHERE task_id = ?
+            """;
+
+    private static final String SQL_FIND_PROJECT_ID = """
+            SELECT project_id FROM task_board_view WHERE task_id = ?
             """;
 
     private final JdbcTemplate jdbc;
@@ -88,5 +116,55 @@ public class TaskViewRepository {
                 subModule,
                 dueAt == null ? null : Timestamp.from(dueAt),
                 ts, ts);
+    }
+
+    /**
+     * 更新任务状态（同时刷新 {@code task_board_view} 和 {@code task_detail_view}）。
+     *
+     * <p>用于 {@link com.loree.task.domain.task.TaskEvent.Started} /
+     * {@link com.loree.task.domain.task.TaskEvent.SubmittedForReview} /
+     * {@link com.loree.task.domain.task.TaskEvent.Approved} /
+     * {@link com.loree.task.domain.task.TaskEvent.Restarted} /
+     * {@link com.loree.task.domain.task.TaskEvent.Completed} 事件。
+     *
+     * <p>{@code Restarted} 不会清空 {@code reject_reason}（保留历史痕迹），因此走本方法
+     * 而非 {@link #updateStatusAndRejectReason}。
+     *
+     * @return 两张表各自受影响的行数总和；上游只需判断是否 &gt; 0 即可识别"命中 / 漏投"
+     */
+    public int updateStatus(UUID taskId, String status, Instant occurredAt) {
+        Timestamp ts = Timestamp.from(occurredAt);
+        int boardRows = jdbc.update(SQL_UPDATE_STATUS_BOARD, status, ts, taskId);
+        int detailRows = jdbc.update(SQL_UPDATE_STATUS_DETAIL, status, ts, taskId);
+        return boardRows + detailRows;
+    }
+
+    /**
+     * 一次性把状态置为 {@code REJECTED} 并写入驳回原因；
+     * 仅由 {@link com.loree.task.domain.task.TaskEvent.Rejected} 分支调用。
+     */
+    public int updateStatusAndRejectReason(UUID taskId,
+                                           String status,
+                                           String rejectReason,
+                                           Instant occurredAt) {
+        Timestamp ts = Timestamp.from(occurredAt);
+        int boardRows = jdbc.update(SQL_UPDATE_STATUS_REJECT_BOARD,
+                status, rejectReason, ts, taskId);
+        int detailRows = jdbc.update(SQL_UPDATE_STATUS_REJECT_DETAIL,
+                status, rejectReason, ts, taskId);
+        return boardRows + detailRows;
+    }
+
+    /**
+     * 按 taskId 反查 project_id；{@code TaskCompleted} 事件只携带 taskId，但 done_count 要
+     * 更新到 {@code project_view}，故需这条辅助查询。未来若希望彻底避免反查，可在
+     * 事件 schema 里把 projectId 冗余进 Completed（但会改动既有事件格式，此处以多一次
+     * 主键查询作折中）。
+     */
+    public Optional<UUID> findProjectIdByTaskId(UUID taskId) {
+        List<UUID> rows = jdbc.query(SQL_FIND_PROJECT_ID,
+                (rs, n) -> (UUID) rs.getObject("project_id"),
+                taskId);
+        return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
     }
 }

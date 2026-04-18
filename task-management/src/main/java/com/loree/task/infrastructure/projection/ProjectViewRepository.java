@@ -69,6 +69,13 @@ public class ProjectViewRepository {
              WHERE project_id = ?
             """;
 
+    private static final String SQL_INCREMENT_DONE_COUNT = """
+            UPDATE project_view
+               SET done_count = done_count + 1,
+                   updated_at = ?
+             WHERE project_id = ?
+            """;
+
     private static final String SQL_SELECT_COLUMNS = """
             project_id, name, goal, period, task_count, done_count, created_at, updated_at
             """;
@@ -157,6 +164,16 @@ public class ProjectViewRepository {
      */
     public int incrementTaskCount(UUID projectId, Instant occurredAt) {
         return jdbc.update(SQL_INCREMENT_TASK_COUNT, Timestamp.from(occurredAt), projectId);
+    }
+
+    /**
+     * 把指定项目的 {@code done_count} 自增 1 并刷新 {@code updated_at}。
+     * 由 {@code TaskCompleted} 投影触发；行不存在时返回 0。
+     *
+     * <p>注意 {@code task_count} 不变 —— 任务完成并不会从项目里消失。
+     */
+    public int incrementDoneCount(UUID projectId, Instant occurredAt) {
+        return jdbc.update(SQL_INCREMENT_DONE_COUNT, Timestamp.from(occurredAt), projectId);
     }
 
     /**
