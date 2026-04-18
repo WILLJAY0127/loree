@@ -30,17 +30,23 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 )
 class ArchitectureTest {
 
+    // package-info 是模块元数据载体（例如 Spring Modulith 的 @NamedInterface 注解），
+    // 它并非业务代码，所有 ..domain.. 规则统一豁免。
+    private static final String PACKAGE_INFO = "package-info";
+
     @ArchTest
     static final ArchRule domain_should_not_depend_on_spring =
             noClasses()
                     .that().resideInAPackage("..domain..")
+                    .and().haveSimpleNameNotEndingWith(PACKAGE_INFO)
                     .should().dependOnClassesThat().resideInAnyPackage("org.springframework..")
-                    .because("领域层必须框架中立，不得引用 Spring 注解或类型");
+                    .because("领域层必须框架中立，不得引用 Spring 注解或类型（package-info 除外）");
 
     @ArchTest
     static final ArchRule domain_should_not_depend_on_jakarta =
             noClasses()
                     .that().resideInAPackage("..domain..")
+                    .and().haveSimpleNameNotEndingWith(PACKAGE_INFO)
                     .should().dependOnClassesThat().resideInAnyPackage("jakarta..")
                     .because("领域层不得依赖 Servlet / Persistence / Validation 等 Jakarta EE 规范");
 
@@ -48,6 +54,7 @@ class ArchitectureTest {
     static final ArchRule domain_should_not_depend_on_jackson =
             noClasses()
                     .that().resideInAPackage("..domain..")
+                    .and().haveSimpleNameNotEndingWith(PACKAGE_INFO)
                     .should().dependOnClassesThat().resideInAnyPackage("com.fasterxml.jackson..")
                     .because("领域层不应知晓序列化细节，JSON 序列化属于基础设施适配器");
 
@@ -55,6 +62,7 @@ class ArchitectureTest {
     static final ArchRule domain_should_not_depend_on_application =
             noClasses()
                     .that().resideInAPackage("..domain..")
+                    .and().haveSimpleNameNotEndingWith(PACKAGE_INFO)
                     .should().dependOnClassesThat().resideInAPackage("..application..")
                     .because("依赖倒置：领域定义端口，应用层组装用例");
 
@@ -62,6 +70,7 @@ class ArchitectureTest {
     static final ArchRule domain_should_not_depend_on_infrastructure =
             noClasses()
                     .that().resideInAPackage("..domain..")
+                    .and().haveSimpleNameNotEndingWith(PACKAGE_INFO)
                     .should().dependOnClassesThat().resideInAnyPackage("..infrastructure..", "..infra..")
                     .because("基础设施实现领域端口，反向依赖会破坏六边形");
 
@@ -69,6 +78,7 @@ class ArchitectureTest {
     static final ArchRule domain_should_not_depend_on_web =
             noClasses()
                     .that().resideInAPackage("..domain..")
+                    .and().haveSimpleNameNotEndingWith(PACKAGE_INFO)
                     .should().dependOnClassesThat().resideInAnyPackage("..web..", "..api..", "..controller..")
                     .because("Web / API 层是入站适配器，领域层不应感知 HTTP");
 
