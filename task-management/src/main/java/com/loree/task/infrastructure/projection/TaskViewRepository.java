@@ -67,6 +67,43 @@ public class TaskViewRepository {
             SELECT project_id FROM task_board_view WHERE task_id = ?
             """;
 
+    // ---------- 编辑类单列 UPDATE（board + detail 同步） ----------
+
+    private static final String SQL_UPDATE_TITLE_BOARD = """
+            UPDATE task_board_view SET title = ?, updated_at = ? WHERE task_id = ?
+            """;
+    private static final String SQL_UPDATE_TITLE_DETAIL = """
+            UPDATE task_detail_view SET title = ?, updated_at = ? WHERE task_id = ?
+            """;
+
+    private static final String SQL_UPDATE_DURATION_BOARD = """
+            UPDATE task_board_view SET estimated_minutes = ?, updated_at = ? WHERE task_id = ?
+            """;
+    private static final String SQL_UPDATE_DURATION_DETAIL = """
+            UPDATE task_detail_view SET estimated_minutes = ?, updated_at = ? WHERE task_id = ?
+            """;
+
+    private static final String SQL_UPDATE_CRITERIA_BOARD = """
+            UPDATE task_board_view SET acceptance_criteria = ?, updated_at = ? WHERE task_id = ?
+            """;
+    private static final String SQL_UPDATE_CRITERIA_DETAIL = """
+            UPDATE task_detail_view SET acceptance_criteria = ?, updated_at = ? WHERE task_id = ?
+            """;
+
+    private static final String SQL_UPDATE_SUB_MODULE_BOARD = """
+            UPDATE task_board_view SET sub_module = ?, updated_at = ? WHERE task_id = ?
+            """;
+    private static final String SQL_UPDATE_SUB_MODULE_DETAIL = """
+            UPDATE task_detail_view SET sub_module = ?, updated_at = ? WHERE task_id = ?
+            """;
+
+    private static final String SQL_UPDATE_DUE_AT_BOARD = """
+            UPDATE task_board_view SET due_at = ?, updated_at = ? WHERE task_id = ?
+            """;
+    private static final String SQL_UPDATE_DUE_AT_DETAIL = """
+            UPDATE task_detail_view SET due_at = ?, updated_at = ? WHERE task_id = ?
+            """;
+
     private final JdbcTemplate jdbc;
 
     public TaskViewRepository(JdbcTemplate jdbc) {
@@ -166,5 +203,40 @@ public class TaskViewRepository {
                 (rs, n) -> (UUID) rs.getObject("project_id"),
                 taskId);
         return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
+    }
+
+    // ---------- 编辑类方法：每次只刷一个业务列 + updated_at ----------
+
+    public int updateTitle(UUID taskId, String newTitle, Instant occurredAt) {
+        Timestamp ts = Timestamp.from(occurredAt);
+        return jdbc.update(SQL_UPDATE_TITLE_BOARD, newTitle, ts, taskId)
+                + jdbc.update(SQL_UPDATE_TITLE_DETAIL, newTitle, ts, taskId);
+    }
+
+    public int updateDuration(UUID taskId, int newMinutes, Instant occurredAt) {
+        Timestamp ts = Timestamp.from(occurredAt);
+        return jdbc.update(SQL_UPDATE_DURATION_BOARD, newMinutes, ts, taskId)
+                + jdbc.update(SQL_UPDATE_DURATION_DETAIL, newMinutes, ts, taskId);
+    }
+
+    public int updateCriteria(UUID taskId, String newCriteria, Instant occurredAt) {
+        Timestamp ts = Timestamp.from(occurredAt);
+        return jdbc.update(SQL_UPDATE_CRITERIA_BOARD, newCriteria, ts, taskId)
+                + jdbc.update(SQL_UPDATE_CRITERIA_DETAIL, newCriteria, ts, taskId);
+    }
+
+    /** 新值可为 {@code null}（清空子模块）。 */
+    public int updateSubModule(UUID taskId, String newSubModule, Instant occurredAt) {
+        Timestamp ts = Timestamp.from(occurredAt);
+        return jdbc.update(SQL_UPDATE_SUB_MODULE_BOARD, newSubModule, ts, taskId)
+                + jdbc.update(SQL_UPDATE_SUB_MODULE_DETAIL, newSubModule, ts, taskId);
+    }
+
+    /** 新值可为 {@code null}（清空截止时间）。 */
+    public int updateDueAt(UUID taskId, Instant newDueAt, Instant occurredAt) {
+        Timestamp ts = Timestamp.from(occurredAt);
+        Timestamp dueTs = newDueAt == null ? null : Timestamp.from(newDueAt);
+        return jdbc.update(SQL_UPDATE_DUE_AT_BOARD, dueTs, ts, taskId)
+                + jdbc.update(SQL_UPDATE_DUE_AT_DETAIL, dueTs, ts, taskId);
     }
 }

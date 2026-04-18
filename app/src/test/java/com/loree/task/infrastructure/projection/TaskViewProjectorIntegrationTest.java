@@ -394,6 +394,121 @@ class TaskViewProjectorIntegrationTest {
         assertThat(((Number) pv.get("done_count")).intValue()).isEqualTo(1);
     }
 
+    // ---------- M2.2 Commit 5：编辑类细粒度事件投影 ----------
+
+    @Test
+    @DisplayName("TaskTitleChanged: board + detail 的 title 同步刷新")
+    void should_update_title_on_title_changed() {
+        ProjectId pid = seedProject("P");
+        TaskId tid = TaskId.newId();
+        int baseVersion = seedTaskAtStatus(pid, tid, TaskStatus.IN_PROGRESS);
+
+        TaskEvent.TitleChanged changed = TaskEvent.TitleChanged.now(tid, TaskTitle.of("新标题"));
+        eventStore.appendEvents(TASK_AGG, tid.value(), baseVersion, List.of(changed));
+
+        assertThat(jdbc.queryForObject(
+                "SELECT title FROM task_board_view WHERE task_id = ?", String.class, tid.value()))
+                .isEqualTo("新标题");
+        assertThat(jdbc.queryForObject(
+                "SELECT title FROM task_detail_view WHERE task_id = ?", String.class, tid.value()))
+                .isEqualTo("新标题");
+    }
+
+    @Test
+    @DisplayName("TaskDurationChanged: estimated_minutes 刷新到两张表")
+    void should_update_duration_on_duration_changed() {
+        ProjectId pid = seedProject("P");
+        TaskId tid = TaskId.newId();
+        int baseVersion = seedTaskAtStatus(pid, tid, TaskStatus.TODO);
+
+        eventStore.appendEvents(TASK_AGG, tid.value(), baseVersion,
+                List.of(TaskEvent.DurationChanged.now(tid, EstimatedDuration.of(90))));
+
+        assertThat(((Number) jdbc.queryForMap(
+                "SELECT estimated_minutes FROM task_board_view WHERE task_id = ?", tid.value())
+                .get("estimated_minutes")).intValue()).isEqualTo(90);
+        assertThat(((Number) jdbc.queryForMap(
+                "SELECT estimated_minutes FROM task_detail_view WHERE task_id = ?", tid.value())
+                .get("estimated_minutes")).intValue()).isEqualTo(90);
+    }
+
+    @Test
+    @DisplayName("TaskCriteriaChanged: acceptance_criteria 刷新到两张表")
+    void should_update_criteria_on_criteria_changed() {
+        ProjectId pid = seedProject("P");
+        TaskId tid = TaskId.newId();
+        int baseVersion = seedTaskAtStatus(pid, tid, TaskStatus.IN_PROGRESS);
+
+        eventStore.appendEvents(TASK_AGG, tid.value(), baseVersion,
+                List.of(TaskEvent.CriteriaChanged.now(tid,
+                        AcceptanceCriteria.of("新验收标准：交付 3 条反思"))));
+
+        assertThat(jdbc.queryForObject(
+                "SELECT acceptance_criteria FROM task_board_view WHERE task_id = ?",
+                String.class, tid.value()))
+                .isEqualTo("新验收标准：交付 3 条反思");
+        assertThat(jdbc.queryForObject(
+                "SELECT acceptance_criteria FROM task_detail_view WHERE task_id = ?",
+                String.class, tid.value()))
+                .isEqualTo("新验收标准：交付 3 条反思");
+    }
+
+    @Test
+    @DisplayName("TaskSubModuleChanged: 设置 + 清空（null）均能同步到两张表")
+    void should_set_and_clear_sub_module() {
+        ProjectId pid = seedProject("P");
+        TaskId tid = TaskId.newId();
+        int baseVersion = seedTaskAtStatus(pid, tid, TaskStatus.TODO);
+
+        eventStore.appendEvents(TASK_AGG, tid.value(), baseVersion,
+                List.of(TaskEvent.SubModuleChanged.now(tid, "新子模块")));
+
+        assertThat(jdbc.queryForObject(
+                "SELECT sub_module FROM task_board_view WHERE task_id = ?",
+                String.class, tid.value()))
+                .isEqualTo("新子模块");
+
+        eventStore.appendEvents(TASK_AGG, tid.value(), baseVersion + 1,
+                List.of(TaskEvent.SubModuleChanged.now(tid, null)));
+
+        assertThat(jdbc.queryForObject(
+                "SELECT sub_module FROM task_board_view WHERE task_id = ?",
+                String.class, tid.value()))
+                .isNull();
+        assertThat(jdbc.queryForObject(
+                "SELECT sub_module FROM task_detail_view WHERE task_id = ?",
+                String.class, tid.value()))
+                .isNull();
+    }
+
+    @Test
+    @DisplayName("TaskDueAtChanged: 设置 + 清空（null）均能同步到两张表")
+    void should_set_and_clear_due_at() {
+        ProjectId pid = seedProject("P");
+        TaskId tid = TaskId.newId();
+        int baseVersion = seedTaskAtStatus(pid, tid, TaskStatus.TODO);
+        Instant newDue = Instant.now().plusSeconds(3600);
+
+        eventStore.appendEvents(TASK_AGG, tid.value(), baseVersion,
+                List.of(TaskEvent.DueAtChanged.now(tid, newDue)));
+
+        assertThatTimestampMatches(
+                jdbc.queryForMap("SELECT due_at FROM task_board_view WHERE task_id = ?",
+                        tid.value()).get("due_at"),
+                newDue);
+        assertThatTimestampMatches(
+                jdbc.queryForMap("SELECT due_at FROM task_detail_view WHERE task_id = ?",
+                        tid.value()).get("due_at"),
+                newDue);
+
+        eventStore.appendEvents(TASK_AGG, tid.value(), baseVersion + 1,
+                List.of(TaskEvent.DueAtChanged.now(tid, null)));
+
+        assertThat(jdbc.queryForMap(
+                "SELECT due_at FROM task_board_view WHERE task_id = ?", tid.value())
+                .get("due_at")).isNull();
+    }
+
     private static void assertThatTimestampMatches(Object dbValue, Instant expected) {
         assertThat(dbValue).isInstanceOf(Timestamp.class);
         Instant actual = ((Timestamp) dbValue).toInstant().truncatedTo(ChronoUnit.MILLIS);

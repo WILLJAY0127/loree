@@ -26,6 +26,9 @@ import java.util.UUID;
  *   <li>{@link TaskEvent.Rejected} —— 更新 status 同时写入 reject_reason</li>
  *   <li>{@link TaskEvent.Completed} —— 更新 status 到 DONE，并把 {@code project_view.done_count +1}
  *       （通过反查 board 的 project_id 定位到所属项目）</li>
+ *   <li>{@link TaskEvent.TitleChanged} / {@link TaskEvent.DurationChanged} /
+ *       {@link TaskEvent.CriteriaChanged} / {@link TaskEvent.SubModuleChanged} /
+ *       {@link TaskEvent.DueAtChanged} —— 一字段一事件，同步刷 board + detail 的对应列 + updated_at</li>
  * </ul>
  *
  * <p>{@link TaskEvent.Restarted} 分支刻意 <b>不清空</b> {@code reject_reason}，与聚合一致：
@@ -63,6 +66,27 @@ class TaskViewProjector {
             case TaskEvent.Restarted e -> onStatusOnly(e.taskId().value(),
                     TaskStatus.IN_PROGRESS, e.occurredAt(), "TaskRestarted");
             case TaskEvent.Completed e -> onCompleted(e);
+            case TaskEvent.TitleChanged e -> warnIfMissed(
+                    taskRepo.updateTitle(e.taskId().value(), e.newTitle().value(), e.occurredAt()),
+                    "TaskTitleChanged", e.taskId().value());
+            case TaskEvent.DurationChanged e -> warnIfMissed(
+                    taskRepo.updateDuration(e.taskId().value(), e.newDuration().minutes(), e.occurredAt()),
+                    "TaskDurationChanged", e.taskId().value());
+            case TaskEvent.CriteriaChanged e -> warnIfMissed(
+                    taskRepo.updateCriteria(e.taskId().value(), e.newCriteria().value(), e.occurredAt()),
+                    "TaskCriteriaChanged", e.taskId().value());
+            case TaskEvent.SubModuleChanged e -> warnIfMissed(
+                    taskRepo.updateSubModule(e.taskId().value(), e.newSubModule(), e.occurredAt()),
+                    "TaskSubModuleChanged", e.taskId().value());
+            case TaskEvent.DueAtChanged e -> warnIfMissed(
+                    taskRepo.updateDueAt(e.taskId().value(), e.newDueAt(), e.occurredAt()),
+                    "TaskDueAtChanged", e.taskId().value());
+        }
+    }
+
+    private void warnIfMissed(int affectedRows, String eventLabel, UUID taskId) {
+        if (affectedRows == 0) {
+            log.warn("{} 投影跳过：task_id={} 在读模型不存在", eventLabel, taskId);
         }
     }
 

@@ -392,6 +392,154 @@ class TaskTest {
     }
 
     @Nested
+    @DisplayName("编辑类命令 —— 一字段一事件")
+    class EditCommands {
+
+        @Test
+        @DisplayName("changeTitle 产生 TitleChanged 事件，状态更新")
+        void change_title_emits_event() {
+            Task task = newTask();
+            task.markEventsAsCommitted();
+
+            task.changeTitle(title("新标题"));
+
+            assertThat(task.title().value()).isEqualTo("新标题");
+            assertThat(task.version()).isEqualTo(2);
+            assertThat(task.getUncommittedEvents())
+                    .singleElement()
+                    .isInstanceOfSatisfying(TaskEvent.TitleChanged.class,
+                            e -> assertThat(e.newTitle().value()).isEqualTo("新标题"));
+        }
+
+        @Test
+        @DisplayName("changeTitle 相同标题 → 幂等，不产生事件")
+        void change_title_same_is_noop() {
+            Task task = newTask();
+            TaskTitle currentTitle = task.title();
+            task.markEventsAsCommitted();
+
+            task.changeTitle(currentTitle);
+
+            assertThat(task.getUncommittedEvents()).isEmpty();
+            assertThat(task.version()).isEqualTo(1);
+        }
+
+        @Test
+        @DisplayName("changeDuration 产生 DurationChanged；相同值幂等")
+        void change_duration() {
+            Task task = newTask();
+            task.markEventsAsCommitted();
+
+            task.changeDuration(duration(90));
+            assertThat(task.duration().minutes()).isEqualTo(90);
+            assertThat(task.getUncommittedEvents())
+                    .singleElement()
+                    .isInstanceOf(TaskEvent.DurationChanged.class);
+
+            task.markEventsAsCommitted();
+            task.changeDuration(duration(90));
+            assertThat(task.getUncommittedEvents()).isEmpty();
+        }
+
+        @Test
+        @DisplayName("changeCriteria 产生 CriteriaChanged；相同值幂等")
+        void change_criteria() {
+            Task task = newTask();
+            task.markEventsAsCommitted();
+
+            task.changeCriteria(criteria("新验收标准"));
+            assertThat(task.criteria().value()).isEqualTo("新验收标准");
+            assertThat(task.getUncommittedEvents())
+                    .singleElement()
+                    .isInstanceOf(TaskEvent.CriteriaChanged.class);
+        }
+
+        @Test
+        @DisplayName("changeSubModule 设值 / 清空（null / 空白）")
+        void change_sub_module_set_and_clear() {
+            Task task = newTask();
+            task.markEventsAsCommitted();
+
+            task.changeSubModule("新子模块");
+            assertThat(task.subModule()).contains("新子模块");
+            assertThat(task.getUncommittedEvents())
+                    .singleElement()
+                    .isInstanceOfSatisfying(TaskEvent.SubModuleChanged.class,
+                            e -> assertThat(e.newSubModule()).isEqualTo("新子模块"));
+
+            task.markEventsAsCommitted();
+            task.changeSubModule(null);
+            assertThat(task.subModule()).isEmpty();
+            assertThat(task.getUncommittedEvents())
+                    .singleElement()
+                    .isInstanceOfSatisfying(TaskEvent.SubModuleChanged.class,
+                            e -> assertThat(e.newSubModule()).isNull());
+
+            task.markEventsAsCommitted();
+            task.changeSubModule("   ");   // 空白 = null，与当前一致 → 幂等
+            assertThat(task.getUncommittedEvents()).isEmpty();
+        }
+
+        @Test
+        @DisplayName("changeSubModule 超长 → IllegalArgumentException")
+        void change_sub_module_too_long() {
+            Task task = newTask();
+            assertThatThrownBy(() -> task.changeSubModule("x".repeat(Task.SUB_MODULE_MAX_LENGTH + 1)))
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+
+        @Test
+        @DisplayName("changeDueAt 设值 / 清空；相同值幂等")
+        void change_due_at() {
+            Task task = newTask();
+            Instant originalDue = task.dueAt().orElseThrow();
+            task.markEventsAsCommitted();
+
+            Instant newDue = originalDue.plusSeconds(7200);
+            task.changeDueAt(newDue);
+            assertThat(task.dueAt()).contains(newDue);
+
+            task.markEventsAsCommitted();
+            task.changeDueAt(newDue);       // 相同值幂等
+            assertThat(task.getUncommittedEvents()).isEmpty();
+
+            task.changeDueAt(null);          // 清空
+            assertThat(task.dueAt()).isEmpty();
+            assertThat(task.getUncommittedEvents())
+                    .singleElement()
+                    .isInstanceOfSatisfying(TaskEvent.DueAtChanged.class,
+                            e -> assertThat(e.newDueAt()).isNull());
+        }
+
+        @Test
+        @DisplayName("DONE 态任意编辑命令 → IllegalStateTransitionException")
+        void done_rejects_all_edits() {
+            assertThatThrownBy(() -> advanceTo(TaskStatus.DONE).changeTitle(title("x")))
+                    .isInstanceOf(IllegalStateTransitionException.class);
+            assertThatThrownBy(() -> advanceTo(TaskStatus.DONE).changeDuration(duration(60)))
+                    .isInstanceOf(IllegalStateTransitionException.class);
+            assertThatThrownBy(() -> advanceTo(TaskStatus.DONE).changeCriteria(criteria("c")))
+                    .isInstanceOf(IllegalStateTransitionException.class);
+            assertThatThrownBy(() -> advanceTo(TaskStatus.DONE).changeSubModule("x"))
+                    .isInstanceOf(IllegalStateTransitionException.class);
+            assertThatThrownBy(() -> advanceTo(TaskStatus.DONE).changeDueAt(Instant.now()))
+                    .isInstanceOf(IllegalStateTransitionException.class);
+        }
+
+        @Test
+        @DisplayName("非 DONE 态（如 REJECTED / PENDING_REVIEW）允许编辑")
+        void non_done_status_allows_edits() {
+            Task rejected = advanceTo(TaskStatus.REJECTED);
+            rejected.changeTitle(title("返工前改名"));
+            assertThat(rejected.title().value()).isEqualTo("返工前改名");
+
+            Task pendingReview = advanceTo(TaskStatus.PENDING_REVIEW);
+            pendingReview.changeCriteria(criteria("评审中补充验收标准"));
+            assertThat(pendingReview.criteria().value()).isEqualTo("评审中补充验收标准");
+        }
+    }
+
+    @Nested
     @DisplayName("reconstitute —— 从事件流重建")
     class Reconstitute {
 

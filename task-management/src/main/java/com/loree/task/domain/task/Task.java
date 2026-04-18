@@ -30,13 +30,15 @@ import java.util.Optional;
  * </ol>
  *
  * <h3>幂等性</h3>
- * 与 {@code Project} 不同，Task 的命令是"状态转移"而非"值替换"，不存在天然幂等语义。
- * 因此除 {@code create} 外，所有命令在源状态不匹配时一律抛 {@link IllegalStateTransitionException}，
- * 不做"已在目标状态则静默成功"处理：前端应依据 409 刷新状态机。
- *
- * <h3>编辑类命令</h3>
- * 标题 / 时长 / 验收标准 / 子模块 / 截止时间的编辑命令将在后续 commit 引入；
- * 本类目前仅覆盖"生命周期"部分。
+ * <ul>
+ *   <li><b>状态转移命令</b>（{@code start / submit / approve / reject / restart / complete}）：
+ *       是"状态转移"而非"值替换"，不存在天然幂等语义。源状态不匹配时一律抛
+ *       {@link IllegalStateTransitionException}，前端应依据 409 刷新状态机。</li>
+ *   <li><b>编辑类命令</b>（{@code changeTitle / changeDuration / changeCriteria /
+ *       changeSubModule / changeDueAt}）：与 {@code Project} 一致，新值与当前值相等则
+ *       不产生事件。在 {@link TaskStatus#DONE} 态调用编辑命令会抛
+ *       {@link IllegalStateTransitionException}（终态不可修改）。</li>
+ * </ul>
  */
 public final class Task extends AggregateRoot<TaskId> {
 
@@ -133,6 +135,60 @@ public final class Task extends AggregateRoot<TaskId> {
         raiseEvent(TaskEvent.Completed.now(id()));
     }
 
+    // ---------- 编辑类命令（非 DONE 态均可） ----------
+
+    /** 修改标题。与当前值相同则幂等；DONE 态抛 {@link IllegalStateTransitionException}。 */
+    public void changeTitle(TaskTitle newTitle) {
+        Objects.requireNonNull(newTitle, "newTitle 不可为 null");
+        requireNotDone("changeTitle");
+        if (newTitle.equals(this.title)) {
+            return;
+        }
+        raiseEvent(TaskEvent.TitleChanged.now(id(), newTitle));
+    }
+
+    /** 修改预估时长。与当前值相同则幂等。 */
+    public void changeDuration(EstimatedDuration newDuration) {
+        Objects.requireNonNull(newDuration, "newDuration 不可为 null");
+        requireNotDone("changeDuration");
+        if (newDuration.equals(this.duration)) {
+            return;
+        }
+        raiseEvent(TaskEvent.DurationChanged.now(id(), newDuration));
+    }
+
+    /** 修改验收标准。与当前值相同则幂等。 */
+    public void changeCriteria(AcceptanceCriteria newCriteria) {
+        Objects.requireNonNull(newCriteria, "newCriteria 不可为 null");
+        requireNotDone("changeCriteria");
+        if (newCriteria.equals(this.criteria)) {
+            return;
+        }
+        raiseEvent(TaskEvent.CriteriaChanged.now(id(), newCriteria));
+    }
+
+    /**
+     * 修改子模块标签。入参原始字符串会被规整（trim → 空白视同清空 → 校验长度）；
+     * 规整后值与当前值相同则幂等。传 {@code null} 可清空。
+     */
+    public void changeSubModule(String rawNewSubModule) {
+        requireNotDone("changeSubModule");
+        String normalized = normalizeSubModule(rawNewSubModule);
+        if (Objects.equals(normalized, this.subModule)) {
+            return;
+        }
+        raiseEvent(TaskEvent.SubModuleChanged.now(id(), normalized));
+    }
+
+    /** 修改截止时间。传 {@code null} 可清空；与当前值相同则幂等。 */
+    public void changeDueAt(Instant newDueAt) {
+        requireNotDone("changeDueAt");
+        if (Objects.equals(newDueAt, this.dueAt)) {
+            return;
+        }
+        raiseEvent(TaskEvent.DueAtChanged.now(id(), newDueAt));
+    }
+
     @Override
     protected void applyEvent(DomainEvent event) {
         if (!(event instanceof TaskEvent te)) {
@@ -158,11 +214,22 @@ public final class Task extends AggregateRoot<TaskId> {
             }
             case TaskEvent.Restarted e -> this.status = TaskStatus.IN_PROGRESS;
             case TaskEvent.Completed e -> this.status = TaskStatus.DONE;
+            case TaskEvent.TitleChanged e -> this.title = e.newTitle();
+            case TaskEvent.DurationChanged e -> this.duration = e.newDuration();
+            case TaskEvent.CriteriaChanged e -> this.criteria = e.newCriteria();
+            case TaskEvent.SubModuleChanged e -> this.subModule = e.newSubModule();
+            case TaskEvent.DueAtChanged e -> this.dueAt = e.newDueAt();
         }
     }
 
     private void requireStatus(TaskStatus expected, String action) {
         if (this.status != expected) {
+            throw new IllegalStateTransitionException(id(), this.status, action);
+        }
+    }
+
+    private void requireNotDone(String action) {
+        if (this.status == TaskStatus.DONE) {
             throw new IllegalStateTransitionException(id(), this.status, action);
         }
     }
