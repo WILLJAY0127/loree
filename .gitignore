@@ -45,3 +45,4 @@ coverage/
 do-commit.ps1
 do-amend.ps1
 _e_msg.txt
+_v8_msg.txt
