@@ -8,6 +8,7 @@ import org.springframework.http.HttpStatus;
  * <p>错误码为 5 位整数，格式：{@code {HTTP状态码前缀}{模块}{序号}}。
  * M1.3 登记了基础平台所需的通用与权限类错误码；M2.1 追加 TaskManagement 的 Project 相关错误码
  * （40401 / 40404 / 40901 / 40902）；M2.2 追加 Task 相关错误码（40002 …）；
+ * Phase 3 / M2 追加 Knowledge 相关错误码（40403 / 40908 / 40909）；
  * 后续 M3 / M4 会继续扩展。
  *
  * <h3>分区</h3>
@@ -31,9 +32,10 @@ public enum ErrorCode {
     ROLE_HEADER_MISSING(40302, HttpStatus.FORBIDDEN),
     P1_MODULE_DISABLED(40303, HttpStatus.FORBIDDEN),
 
-    // --- 资源不存在 404xx（TaskManagement） ---
+    // --- 资源不存在 404xx（TaskManagement / KnowledgeNetwork） ---
     PROJECT_NOT_FOUND(40401, HttpStatus.NOT_FOUND),
     TASK_NOT_FOUND(40402, HttpStatus.NOT_FOUND),
+    KNOWLEDGE_NOT_FOUND(40403, HttpStatus.NOT_FOUND),
     PROJECT_DELETED(40404, HttpStatus.NOT_FOUND),
 
     // --- 业务冲突 409xx ---
@@ -41,6 +43,8 @@ public enum ErrorCode {
     PROJECT_LIMIT_EXCEEDED(40901, HttpStatus.CONFLICT),
     PROJECT_HAS_TASKS(40902, HttpStatus.CONFLICT),
     TASK_ILLEGAL_STATE_TRANSITION(40903, HttpStatus.CONFLICT),
+    KNOWLEDGE_ALREADY_ARCHIVED(40908, HttpStatus.CONFLICT),
+    KNOWLEDGE_NOT_ARCHIVED(40909, HttpStatus.CONFLICT),
     DOMAIN_RULE_VIOLATION(40999, HttpStatus.CONFLICT),
 
     // --- 未知 500xx ---

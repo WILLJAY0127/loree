@@ -3,11 +3,19 @@ package com.loree.knowledge.infrastructure.projection;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.loree.knowledge.application.query.KnowledgeDetailView;
+import com.loree.knowledge.application.query.KnowledgeListItem;
+import com.loree.knowledge.application.query.KnowledgePageView;
+import com.loree.knowledge.application.query.LinkedKnowledgeView;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
 
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -316,5 +324,204 @@ public class KnowledgeViewRepository {
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("标签 JSON 反序列化失败：" + json, e);
         }
+    }
+
+    // ===================================================================== 查询（Phase 3 / M2 块 D1）
+
+    private static final String LIST_SELECT_COLUMNS = """
+            knowledge_id, task_id, project_id, project_name,
+            content, tags, priority, link_count, is_archived,
+            created_at, updated_at
+            """;
+
+    private static final String DETAIL_SELECT_COLUMNS = """
+            knowledge_id, task_id, project_id, project_name,
+            content, tags, priority, is_archived,
+            created_at, updated_at, archived_at
+            """;
+
+    private static final String SQL_FIND_DETAIL_BY_ID = """
+            SELECT %s FROM knowledge_detail_view WHERE knowledge_id = ?
+            """.formatted(DETAIL_SELECT_COLUMNS);
+
+    // 端点的 content / tags 已由 C2 projector 冗余进 link_view，避免 JOIN 回 list_view。
+    private static final String SQL_FIND_LINKS_OF_KNOWLEDGE = """
+            SELECT link_id, from_id, to_id, from_content, to_content, from_tags, to_tags
+              FROM knowledge_link_view
+             WHERE from_id = ? OR to_id = ?
+             ORDER BY created_at DESC
+            """;
+
+    private final RowMapper<KnowledgeListItem> listItemRowMapper = (rs, n) -> new KnowledgeListItem(
+            (UUID) rs.getObject("knowledge_id"),
+            (UUID) rs.getObject("task_id"),
+            (UUID) rs.getObject("project_id"),
+            rs.getString("project_name"),
+            rs.getString("content"),
+            readTags(rs.getString("tags")),
+            rs.getString("priority"),
+            rs.getInt("link_count"),
+            rs.getBoolean("is_archived"),
+            rs.getTimestamp("created_at").toInstant(),
+            rs.getTimestamp("updated_at").toInstant()
+    );
+
+    /**
+     * 按筛选条件 + 分页查询 {@code knowledge_list_view}。
+     *
+     * <h3>动态 SQL 策略</h3>
+     * <ul>
+     *   <li>用 {@link StringBuilder} 拼接 WHERE 子句，只在非 null 时追加条件，参数用占位符
+     *       避免拼接导致 SQL 注入</li>
+     *   <li>{@code tag} 走 JSONB 包含：{@code tags @> '["<name>"]'::jsonb}，命中
+     *       {@code idx_knowledge_list_tags} GIN 索引</li>
+     *   <li>{@code isArchived} 始终参与筛选（null 由 Handler 默认为 false，参数列表不会出现 null）</li>
+     *   <li>排序：{@code updated_at DESC, knowledge_id ASC}，tie-break 让分页稳定</li>
+     *   <li>分页：{@code LIMIT ? OFFSET ?}；count 单独查一次确保 totalElements 准确</li>
+     * </ul>
+     */
+    public KnowledgePageView<KnowledgeListItem> findKnowledgeList(UUID projectId,
+                                                                  UUID taskId,
+                                                                  String priority,
+                                                                  String tagName,
+                                                                  Boolean isArchived,
+                                                                  int page,
+                                                                  int size) {
+        StringBuilder where = new StringBuilder(" WHERE 1=1");
+        List<Object> params = new ArrayList<>();
+
+        if (projectId != null) {
+            where.append(" AND project_id = ?");
+            params.add(projectId);
+        }
+        if (taskId != null) {
+            where.append(" AND task_id = ?");
+            params.add(taskId);
+        }
+        if (priority != null && !priority.isBlank()) {
+            where.append(" AND priority = ?");
+            params.add(priority);
+        }
+        if (tagName != null && !tagName.isBlank()) {
+            where.append(" AND tags @> ?::jsonb");
+            params.add("[\"" + tagName.replace("\"", "\\\"") + "\"]");
+        }
+        if (isArchived != null) {
+            where.append(" AND is_archived = ?");
+            params.add(isArchived);
+        }
+
+        String countSql = "SELECT COUNT(*) FROM knowledge_list_view" + where;
+        Long total = jdbc.queryForObject(countSql, Long.class, params.toArray());
+        long totalElements = total == null ? 0L : total;
+
+        if (totalElements == 0) {
+            return KnowledgePageView.of(List.of(), page, size, 0L);
+        }
+
+        String listSql = "SELECT " + LIST_SELECT_COLUMNS
+                + " FROM knowledge_list_view"
+                + where
+                + " ORDER BY updated_at DESC, knowledge_id ASC"
+                + " LIMIT ? OFFSET ?";
+        List<Object> listParams = new ArrayList<>(params);
+        listParams.add(size);
+        listParams.add((long) page * size);
+
+        List<KnowledgeListItem> items = jdbc.query(listSql, listItemRowMapper, listParams.toArray());
+        return KnowledgePageView.of(items, page, size, totalElements);
+    }
+
+    /**
+     * 按主键查 {@code knowledge_detail_view} + 关联知识点列表。
+     *
+     * <p>不存在返回 {@link Optional#empty()}；Handler 决定抛
+     * {@code KnowledgeNotFoundException} 还是退化为其他行为。
+     *
+     * <p>{@code reviewNotes} 在 Phase 3 / M2 阶段恒为空数组（由 M3 回写），这里不读
+     * {@code review_notes} 列以避免 JSONB 反序列化对详情页的开销。
+     */
+    public Optional<KnowledgeDetailView> findKnowledgeDetail(UUID knowledgeId) {
+        List<DetailCore> rows = jdbc.query(SQL_FIND_DETAIL_BY_ID, detailCoreRowMapper(), knowledgeId);
+        if (rows.isEmpty()) {
+            return Optional.empty();
+        }
+        DetailCore core = rows.get(0);
+        List<LinkedKnowledgeView> linked = findLinkedKnowledge(knowledgeId);
+        return Optional.of(new KnowledgeDetailView(
+                core.knowledgeId,
+                core.taskId,
+                core.projectId,
+                core.projectName,
+                core.content,
+                core.tags,
+                core.priority,
+                core.isArchived,
+                linked,
+                List.of(),
+                core.createdAt,
+                core.updatedAt,
+                core.archivedAt
+        ));
+    }
+
+    /**
+     * 查 {@code knowledge_link_view} 中所有以 {@code knowledgeId} 为端点的关联，
+     * 翻转端点后返回"对端"信息（内容 / 标签 / linkId）。
+     *
+     * <p>聚合层保证 {@code from_id < to_id}，但从用户视角无方向：查询时两端都要扫。
+     * 索引命中：{@code idx_knowledge_link_from} 或 {@code idx_knowledge_link_to} 的组合扫描。
+     */
+    public List<LinkedKnowledgeView> findLinkedKnowledge(UUID knowledgeId) {
+        return jdbc.query(SQL_FIND_LINKS_OF_KNOWLEDGE, (rs, n) -> {
+            UUID fromId = (UUID) rs.getObject("from_id");
+            UUID toId = (UUID) rs.getObject("to_id");
+            boolean queriedIsFrom = fromId.equals(knowledgeId);
+            UUID otherId = queriedIsFrom ? toId : fromId;
+            String otherContent = queriedIsFrom ? rs.getString("to_content") : rs.getString("from_content");
+            List<String> otherTags = queriedIsFrom
+                    ? readTags(rs.getString("to_tags"))
+                    : readTags(rs.getString("from_tags"));
+            return new LinkedKnowledgeView(otherId, otherContent, otherTags,
+                    (UUID) rs.getObject("link_id"));
+        }, knowledgeId, knowledgeId);
+    }
+
+    // ---------- 详情核心字段中间结构 ----------
+
+    private record DetailCore(
+            UUID knowledgeId,
+            UUID taskId,
+            UUID projectId,
+            String projectName,
+            String content,
+            List<String> tags,
+            String priority,
+            boolean isArchived,
+            Instant createdAt,
+            Instant updatedAt,
+            Instant archivedAt
+    ) {
+    }
+
+    private RowMapper<DetailCore> detailCoreRowMapper() {
+        return (ResultSet rs, int n) -> mapDetailCore(rs);
+    }
+
+    private DetailCore mapDetailCore(ResultSet rs) throws SQLException {
+        Timestamp archivedTs = rs.getTimestamp("archived_at");
+        return new DetailCore(
+                (UUID) rs.getObject("knowledge_id"),
+                (UUID) rs.getObject("task_id"),
+                (UUID) rs.getObject("project_id"),
+                rs.getString("project_name"),
+                rs.getString("content"),
+                readTags(rs.getString("tags")),
+                rs.getString("priority"),
+                rs.getBoolean("is_archived"),
+                rs.getTimestamp("created_at").toInstant(),
+                rs.getTimestamp("updated_at").toInstant(),
+                archivedTs == null ? null : archivedTs.toInstant()
+        );
     }
 }
