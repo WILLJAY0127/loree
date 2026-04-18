@@ -15,11 +15,14 @@ import com.loree.knowledge.application.command.RestoreKnowledgeCommand;
 import com.loree.knowledge.application.command.RestoreKnowledgeCommandHandler;
 import com.loree.knowledge.application.query.GetKnowledgeDetailQuery;
 import com.loree.knowledge.application.query.GetKnowledgeDetailQueryHandler;
+import com.loree.knowledge.application.query.GetKnowledgeRecommendationsQuery;
+import com.loree.knowledge.application.query.GetKnowledgeRecommendationsQueryHandler;
 import com.loree.knowledge.application.query.KnowledgeDetailView;
 import com.loree.knowledge.application.query.KnowledgeListItem;
 import com.loree.knowledge.application.query.KnowledgePageView;
 import com.loree.knowledge.application.query.ListKnowledgeQuery;
 import com.loree.knowledge.application.query.ListKnowledgeQueryHandler;
+import com.loree.knowledge.application.query.RecommendationItem;
 import com.loree.knowledge.domain.knowledge.KnowledgeId;
 import com.loree.knowledge.domain.knowledge.Priority;
 import com.loree.shared.security.RequireRole;
@@ -38,6 +41,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.net.URI;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -54,6 +58,7 @@ import java.util.UUID;
  *   <tr><td>POST</td><td>/api/v1/knowledge/{id}/restore</td><td>MIND</td><td>恢复</td></tr>
  *   <tr><td>GET</td><td>/api/v1/knowledge</td><td>MIND / BODY</td><td>按筛选条件分页查询列表</td></tr>
  *   <tr><td>GET</td><td>/api/v1/knowledge/{id}</td><td>MIND / BODY</td><td>查询详情 + 关联知识点</td></tr>
+ *   <tr><td>GET</td><td>/api/v1/knowledge/{id}/recommendations</td><td>MIND</td><td>关联推荐（D3）</td></tr>
  * </table>
  *
  * <h3>为什么用子资源 PUT 而非统一 PATCH</h3>
@@ -81,6 +86,7 @@ public class KnowledgeController {
     private final RestoreKnowledgeCommandHandler restoreHandler;
     private final ListKnowledgeQueryHandler listHandler;
     private final GetKnowledgeDetailQueryHandler detailHandler;
+    private final GetKnowledgeRecommendationsQueryHandler recommendationsHandler;
 
     public KnowledgeController(CreateKnowledgeCommandHandler createHandler,
                                EditKnowledgeContentCommandHandler editContentHandler,
@@ -89,7 +95,8 @@ public class KnowledgeController {
                                ArchiveKnowledgeCommandHandler archiveHandler,
                                RestoreKnowledgeCommandHandler restoreHandler,
                                ListKnowledgeQueryHandler listHandler,
-                               GetKnowledgeDetailQueryHandler detailHandler) {
+                               GetKnowledgeDetailQueryHandler detailHandler,
+                               GetKnowledgeRecommendationsQueryHandler recommendationsHandler) {
         this.createHandler = createHandler;
         this.editContentHandler = editContentHandler;
         this.editTagsHandler = editTagsHandler;
@@ -98,6 +105,7 @@ public class KnowledgeController {
         this.restoreHandler = restoreHandler;
         this.listHandler = listHandler;
         this.detailHandler = detailHandler;
+        this.recommendationsHandler = recommendationsHandler;
     }
 
     // ------------------------------------------------------------------ Command
@@ -192,5 +200,16 @@ public class KnowledgeController {
     @Operation(summary = "查询知识点详情（含关联知识点列表）")
     public ApiResponse<KnowledgeDetailView> getKnowledgeDetail(@PathVariable UUID knowledgeId) {
         return ApiResponse.ok(detailHandler.handle(new GetKnowledgeDetailQuery(knowledgeId)));
+    }
+
+    @GetMapping("/{knowledgeId}/recommendations")
+    @RequireRole(Role.MIND)
+    @Operation(summary = "查询关联推荐",
+            description = "共同标签 > 同项目 > 同任务，排除自身 / 已归档 / 已关联；默认 limit=10（上限 50）。")
+    public ApiResponse<List<RecommendationItem>> getRecommendations(
+            @PathVariable UUID knowledgeId,
+            @RequestParam(defaultValue = "10") int limit) {
+        GetKnowledgeRecommendationsQuery query = new GetKnowledgeRecommendationsQuery(knowledgeId, limit);
+        return ApiResponse.ok(recommendationsHandler.handle(query));
     }
 }

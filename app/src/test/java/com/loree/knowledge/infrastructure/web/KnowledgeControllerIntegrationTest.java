@@ -607,6 +607,124 @@ class KnowledgeControllerIntegrationTest {
     }
 
     // ============================================================
+    // GET /api/v1/knowledge/{id}/recommendations —— D3 关联推荐
+    // ============================================================
+
+    @Nested
+    @DisplayName("GET /api/v1/knowledge/{id}/recommendations")
+    class Recommendations {
+
+        @Test
+        @DisplayName("共同标签 + 同项目 + 无匹配 → 按 COMMON_TAG > SAME_PROJECT 排序，不命中的不返回")
+        void recommendations_mixed_reasons() throws Exception {
+            UUID source = seedKnowledge("源", List.of("递归", "函数式"));
+            UUID commonTag = seedKnowledge("同标签", List.of("递归"));
+            UUID sameProject = seedKnowledge("同项目异标签", List.of("Python"));
+
+            UUID otherProject = UUID.randomUUID();
+            jdbc.update("""
+                    INSERT INTO project_view
+                        (project_id, name, goal, period, task_count, done_count, created_at, updated_at)
+                    VALUES (?, '法律', '民法', '4 周', 0, 0, now(), now())
+                    """, otherProject);
+            createHandler.handle(new CreateKnowledgeCommand(
+                    otherProject, "不相关", List.of("民法"), Priority.P2));
+
+            mockMvc.perform(get("/api/v1/knowledge/{kid}/recommendations", source)
+                            .header(HEADER_ROLE, "MIND"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andExpect(jsonPath("$.data.length()").value(2))
+                    .andExpect(jsonPath("$.data[0].knowledgeId").value(commonTag.toString()))
+                    .andExpect(jsonPath("$.data[0].matchReason").value("COMMON_TAG"))
+                    .andExpect(jsonPath("$.data[0].commonTags[0]").value("递归"))
+                    .andExpect(jsonPath("$.data[1].knowledgeId").value(sameProject.toString()))
+                    .andExpect(jsonPath("$.data[1].matchReason").value("SAME_PROJECT"))
+                    .andExpect(jsonPath("$.data[1].commonTags.length()").value(0));
+        }
+
+        @Test
+        @DisplayName("已归档候选 → 从推荐中过滤")
+        void recommendations_archived_filtered() throws Exception {
+            UUID source = seedKnowledge("源", List.of("递归"));
+            UUID archivedCandidate = seedKnowledge("归档共同标签", List.of("递归"));
+            archiveCmdHandler.handle(new ArchiveKnowledgeCommand(archivedCandidate));
+
+            mockMvc.perform(get("/api/v1/knowledge/{kid}/recommendations", source)
+                            .header(HEADER_ROLE, "MIND"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.length()").value(0));
+        }
+
+        @Test
+        @DisplayName("已建立关联的候选 → 从推荐中过滤")
+        void recommendations_already_linked_filtered() throws Exception {
+            UUID source = seedKnowledge("源", List.of("递归"));
+            UUID linked = seedKnowledge("已关联", List.of("递归"));
+            UUID unlinked = seedKnowledge("未关联", List.of("递归"));
+            createLinkHandler.handle(new CreateKnowledgeLinkCommand(source, linked));
+
+            mockMvc.perform(get("/api/v1/knowledge/{kid}/recommendations", source)
+                            .header(HEADER_ROLE, "MIND"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.length()").value(1))
+                    .andExpect(jsonPath("$.data[0].knowledgeId").value(unlinked.toString()));
+        }
+
+        @Test
+        @DisplayName("源不存在 → 40403 / 404")
+        void recommendations_unknown_source_returns_40403() throws Exception {
+            UUID ghost = UUID.randomUUID();
+            mockMvc.perform(get("/api/v1/knowledge/{kid}/recommendations", ghost)
+                            .header(HEADER_ROLE, "MIND"))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.code").value(40403))
+                    .andExpect(jsonPath("$.detail.knowledgeId").value(ghost.toString()));
+        }
+
+        @Test
+        @DisplayName("BODY 角色 → 40301 / 403")
+        void recommendations_body_returns_40301() throws Exception {
+            UUID source = seedKnowledge("源", List.of("递归"));
+            mockMvc.perform(get("/api/v1/knowledge/{kid}/recommendations", source)
+                            .header(HEADER_ROLE, "BODY"))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value(40301));
+        }
+
+        @Test
+        @DisplayName("limit 非法（0 / 超 50）→ 40000 / 400")
+        void recommendations_invalid_limit_returns_40000() throws Exception {
+            UUID source = seedKnowledge("源", List.of("递归"));
+            mockMvc.perform(get("/api/v1/knowledge/{kid}/recommendations", source)
+                            .param("limit", "0")
+                            .header(HEADER_ROLE, "MIND"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value(40000));
+            mockMvc.perform(get("/api/v1/knowledge/{kid}/recommendations", source)
+                            .param("limit", "51")
+                            .header(HEADER_ROLE, "MIND"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value(40000));
+        }
+
+        @Test
+        @DisplayName("limit 截断：3 个匹配但 limit=2 → 返回前 2 个")
+        void recommendations_limit_trims() throws Exception {
+            UUID source = seedKnowledge("源", List.of("递归"));
+            seedKnowledge("候1", List.of("递归"));
+            seedKnowledge("候2", List.of("递归"));
+            seedKnowledge("候3", List.of("递归"));
+
+            mockMvc.perform(get("/api/v1/knowledge/{kid}/recommendations", source)
+                            .param("limit", "2")
+                            .header(HEADER_ROLE, "MIND"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.length()").value(2));
+        }
+    }
+
+    // ============================================================
     // 辅助
     // ============================================================
 

@@ -7,6 +7,8 @@ import com.loree.knowledge.application.query.KnowledgeDetailView;
 import com.loree.knowledge.application.query.KnowledgeListItem;
 import com.loree.knowledge.application.query.KnowledgePageView;
 import com.loree.knowledge.application.query.LinkedKnowledgeView;
+import com.loree.knowledge.application.query.TagView;
+import com.loree.knowledge.domain.knowledge.RelationRecommendationService;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
@@ -485,6 +487,143 @@ public class KnowledgeViewRepository {
             return new LinkedKnowledgeView(otherId, otherContent, otherTags,
                     (UUID) rs.getObject("link_id"));
         }, knowledgeId, knowledgeId);
+    }
+
+    // ===================================================================== 标签列表 / 推荐（D3）
+
+    private static final String SQL_LIST_TAGS_BASE = """
+            SELECT tag_name, usage_count
+              FROM tag_view
+            """;
+
+    private static final String SQL_LIST_TAGS_ORDER_LIMIT =
+            " ORDER BY usage_count DESC, tag_name ASC LIMIT ?";
+
+    /**
+     * 读 {@code tag_view}，按 usage_count 降序 + 字母升序返回。
+     *
+     * <p>{@code keyword} 非空时按 {@code tag_name ILIKE keyword || '%'} 前缀模糊匹配
+     * （PG ILIKE 不区分大小写）；{@code keyword} 中的 LIKE 通配符字符 {@code %} / {@code _}
+     * 做转义，防止用户输入 {@code "%"} 导致全库命中。
+     *
+     * @param limit 调用方保证 &gt; 0 且 &le; {@link com.loree.knowledge.application.query.ListTagsQuery#MAX_LIMIT}
+     */
+    public List<TagView> findTagsByUsage(String keyword, int limit) {
+        String sql;
+        Object[] params;
+        if (keyword == null || keyword.isBlank()) {
+            sql = SQL_LIST_TAGS_BASE + SQL_LIST_TAGS_ORDER_LIMIT;
+            params = new Object[] { limit };
+        } else {
+            String escaped = keyword.replace("\\", "\\\\")
+                    .replace("%", "\\%")
+                    .replace("_", "\\_");
+            sql = SQL_LIST_TAGS_BASE
+                    + " WHERE tag_name ILIKE ? ESCAPE '\\'"
+                    + SQL_LIST_TAGS_ORDER_LIMIT;
+            params = new Object[] { escaped + "%", limit };
+        }
+        return jdbc.query(sql,
+                (rs, n) -> new TagView(rs.getString("tag_name"), rs.getLong("usage_count")),
+                params);
+    }
+
+    private static final String SQL_FIND_RECOMMENDATION_SOURCE = """
+            SELECT knowledge_id, project_id, task_id, tags
+              FROM knowledge_list_view
+             WHERE knowledge_id = ?
+            """;
+
+    /**
+     * 读源知识点的推荐上下文（即使归档也返回；归档源的推荐策略由调用方决定是否调用）。
+     * 行不存在 → 返回 {@link Optional#empty()}，调用方映射为 {@code KnowledgeNotFoundException}。
+     */
+    public Optional<RelationRecommendationService.Source> findRecommendationSource(UUID knowledgeId) {
+        List<RelationRecommendationService.Source> rows = jdbc.query(
+                SQL_FIND_RECOMMENDATION_SOURCE,
+                (rs, n) -> new RelationRecommendationService.Source(
+                        (UUID) rs.getObject("knowledge_id"),
+                        (UUID) rs.getObject("project_id"),
+                        (UUID) rs.getObject("task_id"),
+                        readTags(rs.getString("tags"))),
+                knowledgeId);
+        return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
+    }
+
+    // 候选集"粗过滤"规则：
+    //   1. 排除自身
+    //   2. 排除归档
+    //   3. 排除已与源存在活跃关联的知识点（双向判断）
+    //   4. 至少满足一条匹配维度：同项目 / 同任务（源 taskId 非空时）/ 共享任一标签
+    // 精细排序与 matchReason 归属交给 RelationRecommendationService（领域层）。
+    //
+    // 标签分支用"源每个标签展开一条 tags @> '[t]'::jsonb"，避免 JDBC 占位符 ? 与
+    // PostgreSQL 的 JSONB 操作符 ?|（key-any）冲突。N 个标签 → N 个分支，M2 里 N ≤ 3。
+    private static final String SQL_FIND_RECOMMENDATION_CANDIDATES_PREFIX = """
+            SELECT knowledge_id, project_id, task_id, content, tags, updated_at
+              FROM knowledge_list_view k
+             WHERE k.knowledge_id <> ?
+               AND k.is_archived  = FALSE
+               AND NOT EXISTS (
+                    SELECT 1 FROM knowledge_link_view l
+                     WHERE (l.from_id = ? AND l.to_id = k.knowledge_id)
+                        OR (l.from_id = k.knowledge_id AND l.to_id = ?)
+                 )
+               AND (
+                    k.project_id = ?
+                    OR (?::uuid IS NOT NULL AND k.task_id = ?::uuid)
+            """;
+
+    private static final String SQL_FIND_RECOMMENDATION_CANDIDATES_SUFFIX = """
+                 )
+             ORDER BY k.updated_at DESC
+             LIMIT ?
+            """;
+
+    /**
+     * 按"粗过滤"规则查候选集：
+     * <ul>
+     *   <li>非自身</li>
+     *   <li>非归档</li>
+     *   <li>未与源建立活跃关联（双向判断）</li>
+     *   <li>符合三个规则之一：同项目、同任务（当源 taskId 非空）、共享至少一个标签</li>
+     * </ul>
+     *
+     * <p>DB 层 {@code LIMIT sqlLimit} 限制上游扫描；调用方应传"业务 limit × 放大系数"
+     * 以留出排序空间。排序 / matchReason 归属由领域服务完成。
+     *
+     * @param sqlLimit 粗过滤侧的上限；调用方典型传 {@code limit * 5} 控制扫描成本
+     */
+    public List<RelationRecommendationService.Candidate> findRecommendationCandidates(
+            RelationRecommendationService.Source source,
+            int sqlLimit) {
+
+        StringBuilder sql = new StringBuilder(SQL_FIND_RECOMMENDATION_CANDIDATES_PREFIX);
+        List<Object> params = new ArrayList<>();
+        params.add(source.knowledgeId());
+        params.add(source.knowledgeId());
+        params.add(source.knowledgeId());
+        params.add(source.projectId());
+        params.add(source.taskId());
+        params.add(source.taskId());
+
+        for (String tag : source.tags()) {
+            sql.append(" OR k.tags @> ?::jsonb");
+            params.add("[\"" + tag.replace("\"", "\\\"") + "\"]");
+        }
+
+        sql.append(SQL_FIND_RECOMMENDATION_CANDIDATES_SUFFIX);
+        params.add(sqlLimit);
+
+        return jdbc.query(sql.toString(),
+                (rs, n) -> new RelationRecommendationService.Candidate(
+                        (UUID) rs.getObject("knowledge_id"),
+                        (UUID) rs.getObject("project_id"),
+                        (UUID) rs.getObject("task_id"),
+                        rs.getString("content"),
+                        readTags(rs.getString("tags")),
+                        rs.getTimestamp("updated_at").toInstant()),
+                params.toArray());
     }
 
     // ---------- 详情核心字段中间结构 ----------

@@ -31,6 +31,7 @@ import java.util.stream.Collectors;
  *   <li>{@link ConcurrencyConflictException} → 40900 / 409</li>
  *   <li>{@link DomainException}（兜底业务异常） → 40999 / 409</li>
  *   <li>{@link MethodArgumentNotValidException} → 40000 / 400（@Valid 校验失败）</li>
+ *   <li>{@link IllegalArgumentException} → 40000 / 400（Query/VO 构造期参数校验）</li>
  *   <li>{@link HttpMessageNotReadableException} → 40099 / 400（JSON 解析失败）</li>
  *   <li>{@link NoHandlerFoundException} → 404（路径不存在）</li>
  *   <li>{@link Exception}（最终兜底） → 50000 / 500，日志记录全栈</li>
@@ -80,6 +81,23 @@ public class GlobalExceptionHandler {
         Map<String, Object> detail = new LinkedHashMap<>();
         detail.put("fieldErrors", fieldErrors);
         return build(ErrorCode.VALIDATION_FAILED, "请求参数校验失败", detail);
+    }
+
+    /**
+     * Query record 构造期 / 值对象构造期的 {@link IllegalArgumentException}。
+     *
+     * <p>典型来源：{@code ListTagsQuery.limit <= 0}、{@code GetKnowledgeRecommendationsQuery.limit > 50}
+     * 等参数边界校验；值对象（{@code Priority.of("P4")}）也经由此处返回 400 给前端，
+     * 避免"错误参数 → 500"对调用方造成误导。
+     *
+     * <p>WARN 级日志保留异常消息，便于区分"编程错误"与"用户输入错误"。
+     */
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity<ApiError> handleIllegalArgument(IllegalArgumentException ex) {
+        log.warn("非法参数: {}", ex.getMessage());
+        Map<String, Object> detail = new LinkedHashMap<>();
+        detail.put("reason", ex.getMessage());
+        return build(ErrorCode.VALIDATION_FAILED, ex.getMessage(), detail);
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)

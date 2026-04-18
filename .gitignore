@@ -36,7 +36,11 @@ application-local.properties
 .env
 .env.local
 
-# Node (预留前端)
+# Node (�YM�)
 node_modules/
 dist/
 coverage/
+
+# Local commit helper scripts (workaround for Windows PS / git 2.31 --trailer)
+do-commit.ps1
+do-amend.ps1
