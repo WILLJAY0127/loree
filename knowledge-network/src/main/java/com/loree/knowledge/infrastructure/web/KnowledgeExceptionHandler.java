@@ -4,6 +4,7 @@ import com.loree.infra.web.ApiError;
 import com.loree.infra.web.ErrorCode;
 import com.loree.knowledge.domain.knowledge.KnowledgeNotFoundException;
 import com.loree.knowledge.domain.knowledge.KnowledgeStateException;
+import com.loree.knowledge.application.service.DepositSessionNotOpenException;
 import com.loree.knowledge.domain.knowledge.UnknownProjectException;
 import com.loree.knowledge.domain.link.KnowledgeLinkAlreadyExistsException;
 import com.loree.knowledge.domain.link.KnowledgeLinkArchivedEndpointException;
@@ -35,6 +36,7 @@ import java.util.Map;
  *   <tr><td>{@link KnowledgeLinkAlreadyExistsException}</td><td>40910</td><td>409</td></tr>
  *   <tr><td>{@link KnowledgeLinkArchivedEndpointException}</td><td>40911</td><td>409</td></tr>
  *   <tr><td>{@link KnowledgeLinkSelfLoopException}</td><td>40912</td><td>409</td></tr>
+ *   <tr><td>{@link DepositSessionNotOpenException}</td><td>40913</td><td>409</td></tr>
  * </table>
  *
  * <h3>{@link UnknownProjectException} 为什么复用 40401</h3>
@@ -50,6 +52,13 @@ import java.util.Map;
 public class KnowledgeExceptionHandler {
 
     private static final String ACTION_RESTORE = "restore";
+
+    @ExceptionHandler(DepositSessionNotOpenException.class)
+    public ResponseEntity<ApiError> handleDepositSessionNotOpen(DepositSessionNotOpenException ex) {
+        Map<String, Object> detail = new LinkedHashMap<>();
+        detail.put("taskId", ex.taskId().toString());
+        return build(ErrorCode.DEPOSIT_SESSION_NOT_OPEN, ex.getMessage(), detail);
+    }
 
     @ExceptionHandler(KnowledgeNotFoundException.class)
     public ResponseEntity<ApiError> handleKnowledgeNotFound(KnowledgeNotFoundException ex) {

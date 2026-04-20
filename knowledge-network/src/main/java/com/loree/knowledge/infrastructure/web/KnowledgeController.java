@@ -69,9 +69,10 @@ import java.util.UUID;
  * API 文档 §S3.1 将 archive / restore / 编辑类命令的成功响应统一为 {@code 200 {"code":200}}。
  * 本 Controller 用 {@link ApiResponse#ok(Object) ApiResponse.ok(null)} 返回带时间戳信封。
  *
- * <h3>沉淀类端点（/deposit、/append）暂未实现</h3>
- * 跨 BC 沉淀由 {@code DepositService} 在 Task 审核流里驱动，非 REST 独立端点；
- * {@code /append} 属于 M3 追加沉淀范畴，待后续 Block 统一处理。
+ * <h3>沉淀 HTTP 入口</h3>
+ * 任务侧登记 / 关闭会话见 {@link DepositController}（{@code POST .../deposit/knowledge}、
+ * {@code POST .../deposit/complete}），内部仍委托 {@link com.loree.knowledge.application.service.DepositService}。
+ * {@code /append} 追加沉淀属于 M3 范畴，待后续 Block 统一处理。
  */
 @RestController
 @RequestMapping("/api/v1/knowledge")

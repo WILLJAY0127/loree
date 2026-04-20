@@ -53,6 +53,8 @@ public enum ErrorCode {
     KNOWLEDGE_LINK_ALREADY_EXISTS(40910, HttpStatus.CONFLICT),
     KNOWLEDGE_LINK_ARCHIVED_ENDPOINT(40911, HttpStatus.CONFLICT),
     KNOWLEDGE_LINK_SELF_LOOP(40912, HttpStatus.CONFLICT),
+    /** 沉淀会话不存在或已关闭（未验收通过 / 已确认结束）。 */
+    DEPOSIT_SESSION_NOT_OPEN(40913, HttpStatus.CONFLICT),
     DOMAIN_RULE_VIOLATION(40999, HttpStatus.CONFLICT),
 
     // --- 未知 500xx ---
