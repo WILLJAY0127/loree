@@ -8,8 +8,10 @@ import org.springframework.stereotype.Repository;
 
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -247,8 +249,8 @@ public class TaskViewRepository {
 
     private static final String BOARD_COLUMNS = """
             task_id, project_id, project_name, title, status,
-            estimated_minutes, sub_module, due_at, is_carried_over,
-            created_at, updated_at
+            estimated_minutes, acceptance_criteria, reject_reason,
+            is_carried_over, created_at, updated_at
             """;
 
     private static final String SQL_FIND_BOARD_BY_PROJECT = """
@@ -278,8 +280,8 @@ public class TaskViewRepository {
             rs.getString("title"),
             rs.getString("status"),
             rs.getInt("estimated_minutes"),
-            rs.getString("sub_module"),
-            toInstantOrNull(rs.getTimestamp("due_at")),
+            rs.getString("acceptance_criteria"),
+            rs.getString("reject_reason"),
             rs.getBoolean("is_carried_over"),
             rs.getTimestamp("created_at").toInstant(),
             rs.getTimestamp("updated_at").toInstant()
@@ -315,6 +317,88 @@ public class TaskViewRepository {
     public Optional<TaskDetailView> findDetailById(UUID taskId) {
         List<TaskDetailView> rows = jdbc.query(SQL_FIND_DETAIL_BY_ID, DETAIL_ROW_MAPPER, taskId);
         return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
+    }
+
+    // ---------- 分页 + 多条件过滤（spec 对齐：GET /api/v1/tasks） ----------
+
+    /** 排序字段白名单：避免 SQL 注入；非白名单值由上游回退到 updated_at。 */
+    private static final Set<String> SORT_WHITELIST = Set.of("created_at", "updated_at");
+
+    /**
+     * 按 {@code projectId / statuses / isCarriedOver} 过滤的总条数。
+     * 任一参数 {@code null}（statuses 还可为 empty）= 该维度不过滤。
+     */
+    public long countBoardFiltered(UUID projectId,
+                                   List<String> statuses,
+                                   Boolean isCarriedOver) {
+        StringBuilder sql = new StringBuilder("SELECT COUNT(*) FROM task_board_view WHERE 1=1");
+        List<Object> args = new ArrayList<>(4);
+        appendFilters(sql, args, projectId, statuses, isCarriedOver);
+        Long total = jdbc.queryForObject(sql.toString(), Long.class, args.toArray());
+        return total == null ? 0L : total;
+    }
+
+    /**
+     * 按 {@code projectId / statuses / isCarriedOver} 过滤后取分页切片。
+     *
+     * @param sortField 仅 {@code "createdAt" / "updatedAt"} 生效，其它值回退到 updated_at
+     * @param sortDesc  true → DESC，false → ASC
+     */
+    public List<TaskBoardView> findBoardFilteredPaged(UUID projectId,
+                                                     List<String> statuses,
+                                                     Boolean isCarriedOver,
+                                                     int page,
+                                                     int size,
+                                                     String sortField,
+                                                     boolean sortDesc) {
+        StringBuilder sql = new StringBuilder("SELECT ").append(BOARD_COLUMNS)
+                .append(" FROM task_board_view WHERE 1=1");
+        List<Object> args = new ArrayList<>(6);
+        appendFilters(sql, args, projectId, statuses, isCarriedOver);
+
+        String orderColumn = mapSortField(sortField);
+        sql.append(" ORDER BY ").append(orderColumn).append(sortDesc ? " DESC" : " ASC");
+        sql.append(" LIMIT ? OFFSET ?");
+        args.add(size);
+        args.add((long) page * size);
+
+        return jdbc.query(sql.toString(), BOARD_ROW_MAPPER, args.toArray());
+    }
+
+    /** 拼装公共过滤条件到 SQL + 参数列表（与 count / find 共享，确保两者口径一致）。 */
+    private void appendFilters(StringBuilder sql,
+                               List<Object> args,
+                               UUID projectId,
+                               List<String> statuses,
+                               Boolean isCarriedOver) {
+        if (projectId != null) {
+            sql.append(" AND project_id = ?");
+            args.add(projectId);
+        }
+        if (statuses != null && !statuses.isEmpty()) {
+            sql.append(" AND status IN (");
+            for (int i = 0; i < statuses.size(); i++) {
+                sql.append(i == 0 ? "?" : ",?");
+                args.add(statuses.get(i));
+            }
+            sql.append(")");
+        }
+        if (isCarriedOver != null) {
+            sql.append(" AND is_carried_over = ?");
+            args.add(isCarriedOver);
+        }
+    }
+
+    private static String mapSortField(String raw) {
+        if (raw == null) {
+            return "updated_at";
+        }
+        String snake = switch (raw) {
+            case "createdAt" -> "created_at";
+            case "updatedAt" -> "updated_at";
+            default -> raw;
+        };
+        return SORT_WHITELIST.contains(snake) ? snake : "updated_at";
     }
 
     private static Instant toInstantOrNull(Timestamp ts) {

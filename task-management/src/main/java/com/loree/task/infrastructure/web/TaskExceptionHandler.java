@@ -4,6 +4,7 @@ import com.loree.infra.web.ApiError;
 import com.loree.infra.web.ErrorCode;
 import com.loree.task.domain.task.DueAtInPastException;
 import com.loree.task.domain.task.IllegalStateTransitionException;
+import com.loree.task.domain.task.TaskNotEditableException;
 import com.loree.task.domain.task.TaskNotFoundException;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
@@ -27,6 +28,7 @@ import java.util.Map;
  *   <tr><td>{@link DueAtInPastException}</td><td>40002</td><td>400</td></tr>
  *   <tr><td>{@link TaskNotFoundException}</td><td>40402</td><td>404</td></tr>
  *   <tr><td>{@link IllegalStateTransitionException}</td><td>40903</td><td>409</td></tr>
+ *   <tr><td>{@link TaskNotEditableException}</td><td>40904</td><td>409</td></tr>
  * </table>
  */
 @RestControllerAdvice
@@ -54,6 +56,14 @@ public class TaskExceptionHandler {
         detail.put("currentStatus", ex.currentStatus().name());
         detail.put("attemptedAction", ex.attemptedAction());
         return build(ErrorCode.TASK_ILLEGAL_STATE_TRANSITION, ex.getMessage(), detail);
+    }
+
+    @ExceptionHandler(TaskNotEditableException.class)
+    public ResponseEntity<ApiError> handleTaskNotEditable(TaskNotEditableException ex) {
+        Map<String, Object> detail = new LinkedHashMap<>();
+        detail.put("taskId", ex.taskId().value().toString());
+        detail.put("currentStatus", ex.currentStatus().name());
+        return build(ErrorCode.TASK_NOT_EDITABLE, ex.getMessage(), detail);
     }
 
     private ResponseEntity<ApiError> build(ErrorCode code, String message, Map<String, Object> detail) {

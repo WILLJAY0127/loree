@@ -13,6 +13,8 @@ import com.loree.task.application.command.DeleteProjectCommand;
 import com.loree.task.application.command.DeleteProjectCommandHandler;
 import com.loree.task.application.command.RenameProjectCommand;
 import com.loree.task.application.command.RenameProjectCommandHandler;
+import com.loree.task.application.command.UpdateProjectCommand;
+import com.loree.task.application.command.UpdateProjectCommandHandler;
 import com.loree.task.application.query.GetProjectByIdQuery;
 import com.loree.task.application.query.GetProjectByIdQueryHandler;
 import com.loree.task.application.query.ListProjectsQuery;
@@ -40,27 +42,29 @@ import java.util.UUID;
 /**
  * Project 聚合 REST 入站适配器（对齐 API 接口设计文档 §S2.1 / §S2.2）。
  *
- * <h3>端点映射</h3>
+ * <h3>端点映射（spec 对齐版）</h3>
  * <table border="1">
  *   <tr><th>方法</th><th>路径</th><th>角色</th><th>说明</th></tr>
  *   <tr><td>POST</td><td>/api/v1/projects</td><td>MIND</td><td>创建项目</td></tr>
  *   <tr><td>GET</td><td>/api/v1/projects</td><td>MIND / BODY</td><td>查询项目列表</td></tr>
  *   <tr><td>GET</td><td>/api/v1/projects/{id}</td><td>MIND / BODY</td><td>按 ID 查询单个项目</td></tr>
- *   <tr><td>PUT</td><td>/api/v1/projects/{id}/name</td><td>MIND</td><td>重命名</td></tr>
- *   <tr><td>PUT</td><td>/api/v1/projects/{id}/goal</td><td>MIND</td><td>修改目标（传 null 清空）</td></tr>
- *   <tr><td>PUT</td><td>/api/v1/projects/{id}/period</td><td>MIND</td><td>修改周期（传 null 清空）</td></tr>
+ *   <tr><td>PUT</td><td>/api/v1/projects/{id}</td><td>MIND</td><td>统一更新（name / goal / period 任意子集）</td></tr>
  *   <tr><td>DELETE</td><td>/api/v1/projects/{id}</td><td>MIND</td><td>删除项目（需无关联任务）</td></tr>
  * </table>
  *
- * <h3>子资源风格理由（相比统一 PATCH）</h3>
+ * <h3>遗留细粒度 PUT 端点</h3>
+ * 早期实现把更新拆成 {@code /name}、{@code /goal}、{@code /period} 三个子资源 PUT，
+ * spec 改为单一 {@code PUT /api/v1/projects/{id}}（{@code Partial<CreateProjectBody>}
+ * 语义）。三个细粒度端点保留并标记 {@code @Deprecated}，覆盖：
  * <ul>
- *   <li>RESTful 语义清晰：URL 路径即表达"对哪个字段做 PUT"</li>
- *   <li>与 CQRS 命令粒度一一对应（Rename / ChangeGoal / ChangePeriod）</li>
- *   <li>字段级权限 / 审计未来若有需求可直接在路径层做中间件</li>
+ *   <li>历史前端代码（虽然当前 loree-web 没在用）</li>
+ *   <li>已编写完毕的细粒度集成测试</li>
  * </ul>
+ * 等所有调用方迁移完毕后再删除。
  *
  * <p>Controller 本身是薄适配器：翻译 HTTP → Command → Handler，不含业务逻辑。
- * 所有写操作由 Handler 内部 {@code @Transactional} 保证一致性。
+ * 所有写操作由 Handler 内部 {@code @Transactional} 保证一致性；统一 PUT 由
+ * {@link UpdateProjectCommandHandler} 内部按字段拆成多次细粒度调用。
  */
 @RestController
 @RequestMapping("/api/v1/projects")
@@ -71,6 +75,7 @@ public class ProjectController {
     private final RenameProjectCommandHandler renameHandler;
     private final ChangeProjectGoalCommandHandler changeGoalHandler;
     private final ChangeProjectPeriodCommandHandler changePeriodHandler;
+    private final UpdateProjectCommandHandler updateHandler;
     private final DeleteProjectCommandHandler deleteHandler;
     private final ListProjectsQueryHandler listHandler;
     private final GetProjectByIdQueryHandler getByIdHandler;
@@ -79,6 +84,7 @@ public class ProjectController {
                              RenameProjectCommandHandler renameHandler,
                              ChangeProjectGoalCommandHandler changeGoalHandler,
                              ChangeProjectPeriodCommandHandler changePeriodHandler,
+                             UpdateProjectCommandHandler updateHandler,
                              DeleteProjectCommandHandler deleteHandler,
                              ListProjectsQueryHandler listHandler,
                              GetProjectByIdQueryHandler getByIdHandler) {
@@ -86,6 +92,7 @@ public class ProjectController {
         this.renameHandler = renameHandler;
         this.changeGoalHandler = changeGoalHandler;
         this.changePeriodHandler = changePeriodHandler;
+        this.updateHandler = updateHandler;
         this.deleteHandler = deleteHandler;
         this.listHandler = listHandler;
         this.getByIdHandler = getByIdHandler;
@@ -110,27 +117,54 @@ public class ProjectController {
                 .body(ApiResponse.created(body));
     }
 
+    @PutMapping("/{projectId}")
+    @RequireRole(Role.MIND)
+    @Operation(summary = "更新项目（统一 PUT，name/goal/period 任意子集）",
+            description = "字段全部可选；name 空白视为不更新；goal/period 空白视为清空。")
+    public ApiResponse<Void> updateProject(@PathVariable UUID projectId,
+                                           @Valid @RequestBody UpdateProjectRequest request) {
+        updateHandler.handle(new UpdateProjectCommand(
+                projectId,
+                request.name(),
+                request.goal(),
+                request.period()
+        ));
+        return ApiResponse.ok(null);
+    }
+
+    /**
+     * @deprecated 使用 {@link #updateProject}（{@code PUT /api/v1/projects/{id}}）。
+     */
+    @Deprecated
     @PutMapping("/{projectId}/name")
     @RequireRole(Role.MIND)
-    @Operation(summary = "重命名项目")
+    @Operation(summary = "[Deprecated] 重命名项目，请改用 PUT /api/v1/projects/{id}")
     public ApiResponse<Void> renameProject(@PathVariable UUID projectId,
                                            @Valid @RequestBody UpdateProjectNameRequest request) {
         renameHandler.handle(new RenameProjectCommand(projectId, request.name()));
         return ApiResponse.ok(null);
     }
 
+    /**
+     * @deprecated 使用 {@link #updateProject}（{@code PUT /api/v1/projects/{id}}）。
+     */
+    @Deprecated
     @PutMapping("/{projectId}/goal")
     @RequireRole(Role.MIND)
-    @Operation(summary = "修改项目目标（传 null 或空白表示清空）")
+    @Operation(summary = "[Deprecated] 修改项目目标，请改用 PUT /api/v1/projects/{id}")
     public ApiResponse<Void> changeProjectGoal(@PathVariable UUID projectId,
                                                @Valid @RequestBody UpdateProjectGoalRequest request) {
         changeGoalHandler.handle(new ChangeProjectGoalCommand(projectId, request.goal()));
         return ApiResponse.ok(null);
     }
 
+    /**
+     * @deprecated 使用 {@link #updateProject}（{@code PUT /api/v1/projects/{id}}）。
+     */
+    @Deprecated
     @PutMapping("/{projectId}/period")
     @RequireRole(Role.MIND)
-    @Operation(summary = "修改项目周期（传 null 或空白表示清空）")
+    @Operation(summary = "[Deprecated] 修改项目周期，请改用 PUT /api/v1/projects/{id}")
     public ApiResponse<Void> changeProjectPeriod(@PathVariable UUID projectId,
                                                  @Valid @RequestBody UpdateProjectPeriodRequest request) {
         changePeriodHandler.handle(new ChangeProjectPeriodCommand(projectId, request.period()));
