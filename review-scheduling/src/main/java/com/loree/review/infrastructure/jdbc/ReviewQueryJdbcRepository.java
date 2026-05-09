@@ -165,9 +165,22 @@ public class ReviewQueryJdbcRepository {
             return ReviewHistoryPageView.of(List.of(), page, size, 0L);
         }
 
+        // priority_before 来自全量历史的窗口函数（按 knowledge_id 分区、按 completed_at 升序），
+        // 同 knowledge_id 的最早一条 priority_before 为 null（首次复习无前序）。
+        // 子查询里先算窗口，再外层再做过滤+分页，确保过滤不会让 LAG 错位。
         String listSql = """
-                SELECT record_id, knowledge_id, completed_at, scheduled_date, mastery, note
-                  FROM review_history_view
+                SELECT record_id, knowledge_id, scheduled_date, completed_at, mastery, note,
+                       total_completions_after AS round_after,
+                       priority_before,
+                       schedule_priority_after AS priority_after
+                  FROM (
+                      SELECT record_id, knowledge_id, scheduled_date, completed_at, mastery, note,
+                             total_completions_after, schedule_priority_after,
+                             LAG(schedule_priority_after) OVER (
+                                 PARTITION BY knowledge_id ORDER BY completed_at
+                             ) AS priority_before
+                        FROM review_history_view
+                  ) AS h
                 """
                 + where
                 + " ORDER BY completed_at DESC, record_id DESC LIMIT ? OFFSET ?";
@@ -178,10 +191,13 @@ public class ReviewQueryJdbcRepository {
         List<ReviewHistoryItemView> rows = jdbc.query(listSql, (rs, n) -> new ReviewHistoryItemView(
                 (UUID) rs.getObject("record_id"),
                 (UUID) rs.getObject("knowledge_id"),
-                rs.getTimestamp("completed_at").toInstant(),
                 rs.getDate("scheduled_date").toLocalDate(),
+                rs.getTimestamp("completed_at").toInstant(),
                 Mastery.valueOf(rs.getString("mastery")).apiLabel(),
-                rs.getString("note")
+                rs.getString("note"),
+                rs.getInt("round_after"),
+                rs.getString("priority_before"),
+                rs.getString("priority_after")
         ), listParams.toArray());
 
         return ReviewHistoryPageView.of(rows, page, size, totalElements);
