@@ -22,7 +22,9 @@ docs/
 │
 ├── architecture-evolution/       通用 ADR 规范与其它架构决策
 │   ├── README.md                            ← 目录索引 + ADR 写作约定
-│   └── ADR-000-ADR模板.md                 ← 可复用模板
+│   ├── ADR-000-ADR模板.md                 ← 可复用模板
+│   ├── ADR-003-业务模型精简.md             ← 🔥 6概念→3概念：Task / NoteRef / ReviewCard
+│   └── ADR-004-数据库选型-PostgreSQL单库.md ← 🔥 单库 + pgvector，不做分场景双库
 │
 └── project-management/          项目管理视角文档
     ├── README.md                           ← 目录索引 + 推荐阅读路径
@@ -54,6 +56,8 @@ docs/
 | **"架构约定怎么保证不被破坏？写代码时、提交时、CI 上分别靠什么拦？"** | **db-decoupling/ADR-002（§5 四道墙）** |
 | **"三方依赖一换就全项目炸，怎么收敛？有没有现成方案？"** | **db-decoupling/ADR-002（§6 ACL 防腐层 + 工具清单）** |
 | **"数据库隔离层为什么自研，不用 jOOQ/MyBatis/JPA？"** | **db-decoupling/ADR-002（§7 自建 vs 采购）** |
+| **"系统业务上哪里臃肿？想砍到最小、先跑起来"** | **architecture-evolution/ADR-003-业务模型精简.md** |
+| **"数据库到底用 MySQL 还是 PG？要不要分场景双库？"** | **architecture-evolution/ADR-004-数据库选型-PostgreSQL单库.md** |
 | "为什么当初决定引入 SqlDialect SPI？四个月后复查结论有什么修正？" | db-decoupling/ADR-001（含 §9 再评估记录） |
 | "我要做新架构决策，怎么写ADR？" | architecture-evolution/ADR-000-ADR模板.md |
 
