@@ -1,0 +1,51 @@
+spring:
+  application:
+    name: loree-mvp
+
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/loree}
+    username: ${SPRING_DATASOURCE_USERNAME:loree_dev}
+    password: ${SPRING_DATASOURCE_PASSWORD:loree_dev}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      pool-name: LoreeMvpPool
+      maximum-pool-size: 8
+      minimum-idle: 2
+      # MVP 使用独立 schema，与旧模块的表完全隔离
+      connection-init-sql: SET search_path TO loree_mvp, public
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    schemas: loree_mvp
+    default-schema: loree_mvp
+    create-schemas: true
+    baseline-on-migrate: false
+
+server:
+  port: ${SERVER_PORT:8081}
+  servlet:
+    session:
+      timeout: 12h
+      cookie:
+        http-only: true
+        same-site: lax
+        secure: ${SERVER_COOKIE_SECURE:false}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
+
+loree:
+  access-password: ${LOREE_ACCESS_PASSWORD:loree-dev}
+  work-dir: ${LOREE_WORK_DIR:./data/repositories}
+
+logging:
+  level:
+    root: INFO
+    com.loree.mvp: DEBUG

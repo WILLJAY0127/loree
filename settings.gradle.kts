@@ -18,6 +18,7 @@ pluginManagement {
 }
 
 include(
+    "mvp",
     "app",
     "shared-kernel",
     "infrastructure-common",
