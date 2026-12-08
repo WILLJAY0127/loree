@@ -2,10 +2,11 @@
 
 > 知鹿 Loree 项目文档目录总览。
 >
-> **三种阅读路径**：
+> **四条阅读路径**：
 > - 想学习"项目经理视角怎么想问题" → 从 [project-management/02-项目经理与技术经理视角-思维训练手册.md](./project-management/02-项目经理与技术经理视角-思维训练手册.md) 开始
 > - 想看"数据库解耦"全貌 → 从 [db-decoupling/README.md](./db-decoupling/README.md) 开始
 > - 想做技术改造前过一遍决策流程 → [project-management/04-技术决策Checklist模板.md](./project-management/04-技术决策Checklist模板.md)
+> - 想理解"程序员的价值往哪迁移" → 从 [engineering-mindset/README.md](./engineering-mindset/README.md) 开始
 
 ---
 
@@ -26,13 +27,18 @@ docs/
 │   ├── ADR-003-业务模型精简.md             ← 🔥 6概念→3概念：Task / NoteRef / ReviewCard
 │   └── ADR-004-数据库选型-PostgreSQL单库.md ← 🔥 单库 + pgvector，不做分场景双库
 │
-└── project-management/          项目管理视角文档
-    ├── README.md                           ← 目录索引 + 推荐阅读路径
-    ├── 02-项目经理与技术经理视角-思维训练手册.md  ← 5维度+7案例+每日练习
-    ├── 03-项目路线图与风险登记册.md        ← 每周更新，动态跟踪
-    ├── 04-技术决策Checklist模板.md          ← 每次做方案前逐项打勾
-    ├── 05-接手项目评估与架构升级动机拆解.md  ← 7层剥洋葱打分 + 6类架构升级动机真相（含职场政治）
-    └── 06-生产级系统全景图与成熟度评估.md  ← 12个NFR维度(安全/灾备/审计/合规) + 知鹿打分 + 4阶段成长路线图
+├── project-management/          项目管理视角文档
+│   ├── README.md                           ← 目录索引 + 推荐阅读路径
+│   ├── 02-项目经理与技术经理视角-思维训练手册.md  ← 5维度+7案例+每日练习
+│   ├── 03-项目路线图与风险登记册.md        ← 每周更新，动态跟踪
+│   ├── 04-技术决策Checklist模板.md          ← 每次做方案前逐项打勾
+│   ├── 05-接手项目评估与架构升级动机拆解.md  ← 7层剥洋葱打分 + 6类架构升级动机真相（含职场政治）
+│   └── 06-生产级系统全景图与成熟度评估.md  ← 12个NFR维度(安全/灾备/审计/合规) + 知鹿打分 + 4阶段成长路线图
+│
+└── engineering-mindset/         工程认知与判断力（职业方向 + 可练动作）
+    ├── README.md                            ← 目录索引 + 使用方法
+    ├── 01-从造船工到船舶设计师-认知地图.md   ← 为什么工程性在上升、AI 与人的边界
+    └── 02-工程判断力训练手册.md              ← 定义/取舍/护栏/验收 四动作 + 模板 + 自测
 ```
 
 ---
@@ -58,6 +64,8 @@ docs/
 | **"数据库隔离层为什么自研，不用 jOOQ/MyBatis/JPA？"** | **db-decoupling/ADR-002（§7 自建 vs 采购）** |
 | **"系统业务上哪里臃肿？想砍到最小、先跑起来"** | **architecture-evolution/ADR-003-业务模型精简.md** |
 | **"数据库到底用 MySQL 还是 PG？要不要分场景双库？"** | **architecture-evolution/ADR-004-数据库选型-PostgreSQL单库.md** |
+| **"AI 都能写代码了，程序员还有价值吗？未来会变成什么样？"** | **engineering-mindset/01-从造船工到船舶设计师-认知地图.md** |
+| **"怎么练判断力、架构能力，而不是只会写代码？"** | **engineering-mindset/02-工程判断力训练手册.md** |
 | "为什么当初决定引入 SqlDialect SPI？四个月后复查结论有什么修正？" | db-decoupling/ADR-001（含 §9 再评估记录） |
 | "我要做新架构决策，怎么写ADR？" | architecture-evolution/ADR-000-ADR模板.md |
 
