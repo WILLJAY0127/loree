@@ -29,9 +29,6 @@ logs/
 *.log
 *.pid
 
-# MVP 本地仓库缓存
-mvp/data/
-
 # Local env
 application-local.yml
 application-local.yaml

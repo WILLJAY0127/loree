@@ -13,7 +13,6 @@
 
 | 编号 | 标题 | 状态 | 创建日期 |
 |---|---|---|---|
-| [ADR-005](./ADR-005-CRUD-MVP到DDD-CQRS-ES演进路线.md) | 演进路线：CRUD MVP → 模块化 → CQRS → 事件溯源 | 已采纳 ✅ | 2026-12-08 |
 | [ADR-004](./ADR-004-数据库选型-PostgreSQL单库.md) | 数据库选型：PostgreSQL 单库 + pgvector，不做分场景双库 | 已采纳 ✅ | 2026-12-08 |
 | [ADR-003](./ADR-003-业务模型精简.md) | 业务模型精简：Task / NoteRef / ReviewCard 三概念 | 已采纳 ✅ | 2026-12-08 |
 | [ADR-000](./ADR-000-ADR模板.md) | ADR 模板（可复用） | 已采纳 ✅ | 2026-08-01 |
